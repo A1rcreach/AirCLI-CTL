@@ -86,6 +86,9 @@ func (s *integrityStore) ListIncompleteUploads(ctx context.Context, prefix strin
 func (s *integrityStore) AbortUpload(ctx context.Context, u port.IncompleteUpload) error {
 	return s.next.AbortUpload(ctx, u)
 }
+func (s *integrityStore) Capabilities() port.BlobCapabilities {
+	return s.next.Capabilities()
+}
 func (s *integrityStore) Probe(ctx context.Context) (port.ProbeReport, error) {
 	return s.next.Probe(ctx)
 }
@@ -251,6 +254,10 @@ func (s *resilienceStore) AbortUpload(ctx context.Context, u port.IncompleteUplo
 	})
 }
 
+func (s *resilienceStore) Capabilities() port.BlobCapabilities {
+	return s.next.Capabilities()
+}
+
 func (s *resilienceStore) Probe(ctx context.Context) (port.ProbeReport, error) {
 	return s.next.Probe(ctx)
 }
@@ -307,6 +314,9 @@ func (s *metricsStore) ListIncompleteUploads(ctx context.Context, prefix string)
 }
 func (s *metricsStore) AbortUpload(ctx context.Context, u port.IncompleteUpload) error {
 	return s.next.AbortUpload(ctx, u)
+}
+func (s *metricsStore) Capabilities() port.BlobCapabilities {
+	return s.next.Capabilities()
 }
 func (s *metricsStore) Probe(ctx context.Context) (port.ProbeReport, error) {
 	start := s.clk.Now()

@@ -13,6 +13,7 @@ import (
 )
 
 func TestSQLiteBackupFastRestartRecoveryAndPolicyChainHeadReset(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	_ = os.Chmod(dir, 0o700)
@@ -122,6 +123,7 @@ func TestSQLiteBackupFastRestartRecoveryAndPolicyChainHeadReset(t *testing.T) {
 }
 
 func TestSQLiteBackupRecoveryHonorsCancelRequested(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	_ = os.Chmod(dir, 0o700)

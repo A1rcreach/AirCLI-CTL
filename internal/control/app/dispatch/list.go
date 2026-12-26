@@ -12,15 +12,20 @@ import (
 )
 
 func itemOpOf(def module.OpDef) api.Op {
-	if def.Items == nil || def.Items.Op == "" {
+	scope, ok := def.ItemScopeOf()
+	if !ok || scope.Op == "" {
 		return def.Op
 	}
-	return def.Items.Op
+	return scope.Op
 }
 
 func (d *Dispatcher) collectionRequest(op api.Op, res module.Resource) bool {
 	def, ok := d.Ops[op]
-	return ok && def.Items.OpensCollection() && res.ID == ""
+	if !ok {
+		return false
+	}
+	scope, has := def.ItemScopeOf()
+	return has && scope.OpensCollection() && res.ID == ""
 }
 
 func (d *Dispatcher) decideReq(op api.Op, meta api.OpMeta, res module.Resource, nodeID string) authz.DecideRequest {
@@ -33,14 +38,16 @@ func (d *Dispatcher) decideReq(op api.Op, meta api.OpMeta, res module.Resource, 
 		Collection: d.collectionRequest(op, res),
 	}
 	if req.Collection {
-		if def, ok := d.Ops[op]; ok && def.Items != nil {
-			itemOp := itemOpOf(def)
-			if itemOp != op {
-				req.ItemOp = itemOp
-				if itemDef, local := d.Ops[itemOp]; local {
-					req.ItemMeta = itemDef.Meta
-				} else {
-					req.ItemMeta = meta
+		if def, ok := d.Ops[op]; ok {
+			if _, has := def.ItemScopeOf(); has {
+				itemOp := itemOpOf(def)
+				if itemOp != op {
+					req.ItemOp = itemOp
+					if itemDef, local := d.Ops[itemOp]; local {
+						req.ItemMeta = itemDef.Meta
+					} else {
+						req.ItemMeta = meta
+					}
 				}
 			}
 		}
@@ -60,7 +67,7 @@ func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op
 // authorization changed during execution (zero extra describes). Other
 // lists use preloaded Facts (O(1) DB txns) or one batched remote describe.
 func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta api.OpMeta, params, res any, snap authz.Snapshot, scopeRes module.Resource, grant module.Grant) (any, error) {
-	if def.Items == nil {
+	if def.ListFilter == nil {
 		return res, nil
 	}
 	if hasScopedShow(def.Op) {
@@ -117,7 +124,7 @@ func (d *Dispatcher) filterScopedList(ctx context.Context, caller module.Caller,
 			return nil, fault.User(fault.Denied, "err.detail.dispatch.s_authorization_changed_while_listing", map[string]string{"value": fmt.Sprint(def.Op)}, "%s: authorization changed while listing", def.Op)
 		}
 	}
-	out := def.Items.Keep(res, hub.AllowsShow)
+	out := def.ListFilter.Keep(res, hub.AllowsShow)
 	if def.Op == api.OpReconcilePlan && !hub.Apply {
 		if pr, ok := out.(api.PlanResult); ok {
 			pr.ID = ""
@@ -137,8 +144,8 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 	keep := map[string]bool{}
 
 	// Fast path 1: batch-load authoritative resource facts (O(1) DB txns, fail-closed on error).
-	if def.Items.LoadFacts != nil && !d.isRemoteNode(op, nodeID) {
-		facts, err := def.Items.LoadFacts(ctx, res)
+	if def.ListFilter.LoadFacts != nil && !d.isRemoteNode(op, nodeID) {
+		facts, err := def.ListFilter.LoadFacts(ctx, res)
 		if err != nil {
 			return nil, err
 		}
@@ -148,12 +155,12 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 				keep[it.Name] = true
 			}
 		}
-		return def.Items.Keep(res, func(name string) bool { return keep[name] }), nil
+		return def.ListFilter.Keep(res, func(name string) bool { return keep[name] }), nil
 	}
 
-	names := def.Items.Names(res)
+	names := def.ListFilter.Names(res)
 	if len(names) == 0 {
-		return def.Items.Keep(res, func(string) bool { return false }), nil
+		return def.ListFilter.Keep(res, func(string) bool { return false }), nil
 	}
 
 	// Fast path 2: remote node list uses ONE batched OpNodeDescribe RPC instead of N RTTs.
@@ -186,7 +193,7 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 					keep[name] = true
 				}
 			}
-			return def.Items.Keep(res, func(name string) bool { return keep[name] }), nil
+			return def.ListFilter.Keep(res, func(name string) bool { return keep[name] }), nil
 		}
 	}
 
@@ -201,16 +208,16 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 			keep[name] = true
 		}
 	}
-	return def.Items.Keep(res, func(name string) bool { return keep[name] }), nil
+	return def.ListFilter.Keep(res, func(name string) bool { return keep[name] }), nil
 }
 
 // allowStreamItem authorizes one emitted frame of a streaming op against the
-// active PDP snapshot using the op's declared Items metadata.
+// active PDP snapshot using the op's declared StreamFilter.
 func (d *Dispatcher) allowStreamItem(ctx context.Context, caller module.Caller, nodeID string, snap authz.Snapshot, def module.OpDef, item any) (bool, error) {
-	if def.Items == nil || def.Items.ItemName == nil {
+	if def.StreamFilter == nil || def.StreamFilter.ItemName == nil {
 		return true, nil
 	}
-	name := def.Items.ItemName(item)
+	name := def.StreamFilter.ItemName(item)
 	op := itemOpOf(def)
 	itemMeta, err := d.MetaOf(op)
 	if err != nil {
@@ -236,11 +243,12 @@ func (d *Dispatcher) ItemResource(ctx context.Context, caller module.Caller, nod
 		_, res, err := d.Facts(ctx, caller, nodeID, op, params, raw)
 		return res, err
 	}
-	kind := def.Items.Kind
+	scope, _ := def.ItemScopeOf()
+	kind := scope.Kind
 	if kind == "" && ok {
 		kind = string(spec.Resource.Of())
 	}
-	if def.Items.Owner {
+	if scope.Owner {
 		return module.OwnedResource(kind, name, name), nil
 	}
 	return module.NamedResource(kind, name), nil

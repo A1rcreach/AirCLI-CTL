@@ -8,8 +8,6 @@ package plan
 import (
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -19,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/registry"
 )
 
 // Contract declares the module to the composition root.
@@ -70,24 +69,19 @@ type PlanAudit interface {
 	PlanSeq(ctx context.Context, opID string) (int64, error)
 }
 
-func (m *Module) executors() map[api.Intent]Executor {
-	by := map[api.Intent]Executor{}
+func (m *Module) executors() *registry.Registry[api.Intent, Executor] {
+	var entries []registry.Entry[api.Intent, Executor]
 	for _, e := range m.Executors {
 		for _, i := range e.Intents() {
-			if _, dup := by[i]; dup {
-				panic("plan: intent with two executors: " + string(i))
-			}
-			by[i] = e
+			entries = append(entries, registry.Entry[api.Intent, Executor]{Key: i, Value: e})
 		}
 	}
-	return by
+	return registry.MustNew(entries...)
 }
 
 // Intents are the machine intents plan.apply executes, sorted.
 func (m *Module) Intents() []api.Intent {
-	out := slices.Collect(maps.Keys(m.executors()))
-	slices.Sort(out)
-	return out
+	return registry.SortedKeys(m.executors())
 }
 
 // RegisterCompensators registers every machine module's undo kinds.
@@ -110,8 +104,7 @@ func irreversible(e Executor, s api.Step) (Finality, bool) {
 // confirmation was asked upstream, on the business operation.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpPlanApply, Meta: access.OpMeta{Mode: access.ModeInternal}, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apply,
-			Recover: journal.Recoverer{Verify: m.verify}},
+		module.HostWriteOp(api.OpPlanApply, access.OpMeta{Mode: access.ModeInternal}, journal.Recoverer{Verify: m.verify}, module.SystemResource, m.apply),
 	}
 }
 
@@ -120,7 +113,7 @@ func Status(op port.Operation) api.PlanStatus {
 	return api.PlanStatus{Key: op.Key, OpID: op.ID, State: op.State, Error: op.Error}
 }
 
-func (m *Module) apply(c *module.Call) (any, error) {
+func (m *Module) apply(c *module.Call, hw *module.HostWriteCap) (any, error) {
 	p := c.Params.(*api.Plan)
 	by, err := m.check(p)
 	if err != nil {
@@ -130,7 +123,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, fault.User(fault.Internal, "err.detail.plan.redaction_projection_unavailable", nil, "plan redaction projection unavailable")
 	}
-	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, safePlan, nil)
+	op, prior, err := hw.BeginKeyed(c.Ctx, p.Key, p.Subject, safePlan)
 	if err != nil {
 		return nil, err
 	}
@@ -153,13 +146,13 @@ func (m *Module) apply(c *module.Call) (any, error) {
 
 // check holds a plan to its floor: well formed, every step's intent
 // known and its executor's check passed, an irreversible step alone.
-func (m *Module) check(p *api.Plan) (map[api.Intent]Executor, error) {
+func (m *Module) check(p *api.Plan) (*registry.Registry[api.Intent, Executor], error) {
 	if err := p.Check(); err != nil {
 		return nil, err
 	}
 	by := m.executors()
 	for i, s := range p.Steps {
-		e, ok := by[s.Intent]
+		e, ok := by.Get(s.Intent)
 		if !ok {
 			return nil, fault.User(fault.Unsupported, "err.detail.plan.plan_step_intent_machine_module_yet", map[string]string{"step": fmt.Sprint(i), "intent": fmt.Sprint(s.Intent)}, "plan: step %d: intent %s has no machine module yet", i, s.Intent)
 		}
@@ -178,7 +171,7 @@ func (m *Module) check(p *api.Plan) (map[api.Intent]Executor, error) {
 
 // run performs the steps of p under op and commits it; a failure rolls
 // the whole plan back.
-func (m *Module) run(ctx context.Context, op *journal.Op, by map[api.Intent]Executor, p *api.Plan) ([]api.StepResult, error) {
+func (m *Module) run(ctx context.Context, op *journal.Op, by *registry.Registry[api.Intent, Executor], p *api.Plan) ([]api.StepResult, error) {
 	fail := func(err error) ([]api.StepResult, error) { return nil, op.Abort(ctx, err) }
 	if err := op.Prepared(ctx); err != nil {
 		return fail(err)
@@ -186,7 +179,8 @@ func (m *Module) run(ctx context.Context, op *journal.Op, by map[api.Intent]Exec
 	var wrote []machine.Owned
 	var steps []api.StepResult
 	for _, s := range p.Steps {
-		objs, err := by[s.Intent].Run(ctx, op, s)
+		exec, _ := by.Get(s.Intent)
+		objs, err := exec.Run(ctx, op, s)
 		if err != nil {
 			return fail(err)
 		}
@@ -219,7 +213,7 @@ func (m *Module) verify(ctx context.Context, op port.Operation) (bool, journal.C
 	if len(p.Steps) != 1 {
 		return false, journal.Change{}, nil
 	}
-	e, ok := m.executors()[p.Steps[0].Intent]
+	e, ok := m.executors().Get(p.Steps[0].Intent)
 	if !ok {
 		return false, journal.Change{}, nil
 	}

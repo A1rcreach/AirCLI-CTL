@@ -6,7 +6,6 @@ package policy
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,7 +23,7 @@ import (
 type Repo interface {
 	port.PolicyRepo
 	port.EventRepo
-	Account(user string) (port.Account, error)
+	Account(user string) (port.Account, bool, error)
 	GroupsOf(account string) ([]string, error)
 	AttrsOf(account string) (map[string]string, error)
 }
@@ -98,12 +97,12 @@ func (m *Module) Members(ctx context.Context, role string) ([]string, error) {
 			return err
 		}
 		for _, u := range users {
-			a, err := tx.Account(u)
-			if errors.Is(err, fault.NotFound) {
-				continue
-			}
+			a, found, err := tx.Account(u)
 			if err != nil {
 				return err
+			}
+			if !found {
+				continue
 			}
 			if !a.Disabled {
 				out = append(out, u)
@@ -688,11 +687,12 @@ func (m *Module) grantCreate(c module.TypedCall[api.AccessGrantCreateParams]) (a
 		run = m.Store.Read
 	}
 	if err := run(c.Ctx, func(tx Repo) error {
-		if _, err := tx.Account(p.Account); err != nil {
-			if errors.Is(err, fault.NotFound) {
-				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(p.Account)}, "account %s does not exist", p.Account)
-			}
+		_, found, err := tx.Account(p.Account)
+		if err != nil {
 			return err
+		}
+		if !found {
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(p.Account)}, "account %s does not exist", p.Account)
 		}
 		targetRules, err := m.grantRules(tx, g, metas)
 		if err != nil {

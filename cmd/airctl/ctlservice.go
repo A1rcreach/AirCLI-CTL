@@ -17,6 +17,7 @@ import (
 
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
+	jitapp "github.com/A1rcreach/AirCLI-CTL/internal/control/app/jit"
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
@@ -104,6 +105,9 @@ func startCommonLoops(ctx context.Context, ctl *ctlwiring.App, log *slog.Logger)
 	spawn(func() { ctl.Cert.Run(ctx) })
 	spawn(func() { ctl.Redeliveries.Run(ctx) })
 	spawn(func() { ctl.Monitor.Run(ctx) })
+	if ctl.Outbox != nil {
+		spawn(func() { ctl.Outbox.Run(ctx) })
+	}
 	return &bg, spawn, nil
 }
 
@@ -112,7 +116,8 @@ func startLocalSocket(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.
 	if err != nil {
 		return err
 	}
-	local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New}
+	// Local CLI grants bind to the operator account; connection close does not revoke.
+	local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New, Log: log}
 	go func() { <-ctx.Done(); _ = ll.Close() }()
 	spawn(func() {
 		if err := local.Serve(ctx, ll); err != nil {
@@ -128,6 +133,12 @@ func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, 
 		return err
 	}
 	defer bg.Wait()
+	if ctl.JIT != nil {
+		if _, err := ctl.JIT.SweepExpired(ctx); err != nil {
+			log.Warn("jit startup reconcile", "err", err)
+		}
+		spawn(func() { ctl.JIT.Run(ctx) })
+	}
 	if err := startLocalSocket(ctx, cfg, ctl, spawn, log); err != nil {
 		stop()
 		return err
@@ -274,6 +285,9 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		spawn(func() { ctl.Telemetry.Run(ctx) })
 	}
 	if ctl.JIT != nil {
+		if _, err := ctl.JIT.SweepExpired(ctx); err != nil {
+			log.Warn("jit startup reconcile", "err", err)
+		}
 		spawn(func() { ctl.JIT.Run(ctx) })
 	}
 	if ctl.Backup != nil {
@@ -314,6 +328,13 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		Challenge:    ctl.Challenges.Answer,
 		Site:         webui.Site(),
 		SSO:          ctl.SSO,
+		Log:          log,
+		Sessions: func() ctlserver.SessionLifecycle {
+			if ctl.JIT == nil {
+				return nil
+			}
+			return jitapp.Bridge{Module: ctl.JIT, Live: ctl.JIT.Live, Stopping: func() bool { return ctx.Err() != nil }}
+		}(),
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 	bg.Add(1)

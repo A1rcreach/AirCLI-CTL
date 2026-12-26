@@ -87,3 +87,58 @@ func TestStream(t *testing.T) {
 		t.Fatalf("%q %v (the Do timeout must not bound a stream)", b, err)
 	}
 }
+
+func TestStreamCloseIncompleteDoesNotPollutePool(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "u.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/big":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.WriteHeader(http.StatusOK)
+			fl, _ := w.(http.Flusher)
+			chunk := make([]byte, 32*1024)
+			for i := range chunk {
+				chunk[i] = 'A'
+			}
+			for range 64 {
+				if _, err := w.Write(chunk); err != nil {
+					return
+				}
+				if fl != nil {
+					fl.Flush()
+				}
+			}
+		case "/clean":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("CLEAN_OK"))
+		}
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	cl := Client{Socket: sock, Timeout: 2 * time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	res, err := cl.Stream(ctx, http.MethodGet, "/big", nil)
+	if err != nil {
+		t.Fatalf("Stream /big: %v", err)
+	}
+	var head [16]byte
+	if _, err := res.Body.Read(head[:]); err != nil {
+		t.Fatalf("read head: %v", err)
+	}
+	// Abort mid-stream without draining: cancel + immediate Close.
+	cancel()
+	_ = res.Body.Close()
+
+	// Subsequent pooled request on the same Client MUST receive clean response without stream bleed.
+	got, err := cl.Do(context.Background(), http.MethodGet, "/clean", "", nil)
+	if err != nil || !got.OK() || string(got.Body) != "CLEAN_OK" {
+		t.Fatalf("subsequent Do /clean: got=(status=%d body=%q) err=%v", got.Status, string(got.Body), err)
+	}
+}

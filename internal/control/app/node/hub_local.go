@@ -152,16 +152,31 @@ func (m *Module) localNodeView(ctx context.Context, st dn.HubState, now int64) (
 		inv = raw
 		invAsOf = now
 	}
+	caps := []api.HostCapability{}
+	var capsAsOf int64
+	capsStale := false
+	if snap, err := m.liveHostCapabilities(ctx); err != nil {
+		// Observation failed or unwired: empty list must not look like a fresh probe.
+		capsStale = true
+	} else {
+		caps = make([]api.HostCapability, 0, len(snap.Capabilities))
+		for _, c := range snap.Capabilities {
+			caps = append(caps, toAPIHostCapability(c))
+		}
+		capsAsOf = now
+	}
 	return api.NodeInfo{
-		ID:             dn.LocalNodeID,
-		Name:           resolveLocalName(st.LocalName),
-		Labels:         mergeLocalLabels(st.LocalLabels, role),
-		Status:         string(dn.StatusOnline),
-		JoinedAt:       m.localJoinedAt(st, now),
-		LastSeen:       now,
-		InventoryAsOf:  invAsOf,
-		InventoryStale: false,
-		Capabilities:   []string{},
+		ID:                    dn.LocalNodeID,
+		Name:                  resolveLocalName(st.LocalName),
+		Labels:                mergeLocalLabels(st.LocalLabels, role),
+		Status:                string(dn.StatusOnline),
+		JoinedAt:              m.localJoinedAt(st, now),
+		LastSeen:              now,
+		InventoryAsOf:         invAsOf,
+		InventoryStale:        false,
+		HostCapabilities:      caps,
+		HostCapabilitiesAsOf:  capsAsOf,
+		HostCapabilitiesStale: capsStale,
 	}, inv
 }
 
@@ -228,7 +243,6 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 		ID: id, Name: name, Labels: mergeLocalLabels(st.LocalLabels, "hub"),
 		Status: dn.StatusOnline, CertFP: certFP, PublicKey: pubHex,
 		JoinedAt: st.LocalJoinedAt, LastSeen: now, OfflineAfter: now + int64(off),
-		Capabilities: []string{},
 	}
 	return r.NodePut(n)
 }
@@ -266,6 +280,29 @@ func (m *Module) NodeDisplayName(ctx context.Context, nodeID string) string {
 		return name
 	}
 	return nodeID
+}
+
+// RequireKnownNode rejects a node id that names neither this host nor a
+// directory node. The "local" alias (and the empty id) always denotes this
+// host; the Hub's own directory id and enrolled nodes must exist in the
+// directory, and a revoked node is refused.
+func (m *Module) RequireKnownNode(ctx context.Context, nodeID string) error {
+	if nodeID == "" || nodeID == dn.LocalNodeID {
+		return nil
+	}
+	return m.Store.Read(ctx, func(r Repo) error {
+		n, ok, err := r.NodeGet(nodeID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(nodeID)}, "node %s not found", nodeID)
+		}
+		if n.Status == dn.StatusRevoked {
+			return fault.User(fault.Denied, "err.detail.node.revoked", nil, "node revoked")
+		}
+		return nil
+	})
 }
 
 // LocalTelemetryTarget returns the node_id under which the local control-plane

@@ -1,12 +1,38 @@
 package notify
 
 import (
+	"context"
+	"encoding/json"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 )
+
+const (
+	// TopicDLQReplayed is enqueued atomically with DLQ replay state transitions.
+	TopicDLQReplayed = "notify.dlq.replayed"
+)
+
+type dlqOutboxPayload struct {
+	DeliveryID string `json:"delivery_id"`
+	AttemptID  string `json:"attempt_id"`
+	Actor      string `json:"actor,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+// RegisterOutbox binds durable DLQ replay post-commit actions to relay r.
+func (m *Module) RegisterOutbox(r *outbox.Relay) {
+	r.Register(TopicDLQReplayed, func(_ context.Context, _ outbox.Record) error {
+		if m.GroupWait <= 0 {
+			m.wakeWorker()
+		}
+		return nil
+	})
+}
 
 func deliveryToAPI(d dn.DeliveryRecord) api.NotifyDeliveryInfo {
 	return api.NotifyDeliveryInfo{
@@ -132,14 +158,24 @@ func (m *Module) deliveryReplay(c module.TypedCall[api.NotifyDeliveryBatchParams
 				outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "skipped", Reason: "state changed concurrently"})
 				continue
 			}
-			_ = tx.RecordAttempt(dn.DeliveryAttempt{
-				ID:         m.newID(),
+			attemptID := m.newID()
+			if err := tx.RecordAttempt(dn.DeliveryAttempt{
+				ID:         attemptID,
 				DeliveryID: id,
 				Attempt:    0,
 				Outcome:    "replayed",
 				Error:      "replayed by " + c.Caller.User,
 				At:         now,
-			})
+			}); err != nil {
+				return err
+			}
+			raw, err := json.Marshal(dlqOutboxPayload{DeliveryID: id, AttemptID: attemptID, Actor: c.Caller.User})
+			if err != nil {
+				return err
+			}
+			if err := tx.EnqueueOutbox(outbox.NewRecord(m.newID(), TopicDLQReplayed, "notify:dlq:replay:"+attemptID, string(raw), now)); err != nil {
+				return err
+			}
 			replayedAny = true
 			outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "replayed"})
 		}
@@ -147,8 +183,13 @@ func (m *Module) deliveryReplay(c module.TypedCall[api.NotifyDeliveryBatchParams
 	}); err != nil {
 		return nil, err
 	}
-	if replayedAny && m.GroupWait <= 0 {
-		m.wakeWorker()
+	if replayedAny {
+		if m.Outbox != nil {
+			m.Outbox.Wake()
+		}
+		if m.GroupWait <= 0 {
+			m.wakeWorker()
+		}
 	}
 	return api.NotifyDeliveryBatchResult{Outcomes: outcomes}, nil
 }
@@ -174,14 +215,16 @@ func (m *Module) deliveryDiscard(c module.TypedCall[api.NotifyDeliveryBatchParam
 				outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "skipped", Reason: "not found or already terminal"})
 				continue
 			}
-			_ = tx.RecordAttempt(dn.DeliveryAttempt{
+			if err := tx.RecordAttempt(dn.DeliveryAttempt{
 				ID:         m.newID(),
 				DeliveryID: id,
 				Attempt:    0,
 				Outcome:    "discarded",
 				Error:      p.Reason,
 				At:         now,
-			})
+			}); err != nil {
+				return err
+			}
 			outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "discarded"})
 		}
 		return nil

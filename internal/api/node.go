@@ -22,8 +22,9 @@ const (
 	OpNodeLabelsSet Op = "node.labels.set"
 	OpNodeRevoke    Op = "node.revoke"
 
-	OpNodeHeartbeat       Op = "node.session.heartbeat"
-	OpNodeInventoryReport Op = "node.inventory.report"
+	OpNodeHeartbeat              Op = "node.session.heartbeat"
+	OpNodeInventoryReport        Op = "node.inventory.report"
+	OpNodeHostCapabilitiesReport Op = "node.host_capabilities.report"
 
 	OpNodeDesiredSubmit Op = "node.desired.submit"
 	OpNodeDesiredGet    Op = "node.desired.get"
@@ -87,18 +88,20 @@ type NodeDescribed struct {
 
 // NodeInfo is one directory row as the hub sees it (summary cache, not authority).
 type NodeInfo struct {
-	ID             string            `json:"id"`
-	Name           string            `json:"name"`
-	Labels         map[string]string `json:"labels"`
-	Status         string            `json:"status"`
-	CertFP         string            `json:"cert_fp"`
-	JoinedAt       int64             `json:"joined_at"`
-	LastSeen       int64             `json:"last_seen"`
-	AppliedGen     int64             `json:"applied_generation"`
-	PendingGen     int64             `json:"pending_generation"`
-	InventoryAsOf  int64             `json:"inventory_as_of"`
-	InventoryStale bool              `json:"inventory_stale"`
-	Capabilities   []string          `json:"capabilities"`
+	ID                    string            `json:"id"`
+	Name                  string            `json:"name"`
+	Labels                map[string]string `json:"labels"`
+	Status                string            `json:"status"`
+	CertFP                string            `json:"cert_fp"`
+	JoinedAt              int64             `json:"joined_at"`
+	LastSeen              int64             `json:"last_seen"`
+	AppliedGen            int64             `json:"applied_generation"`
+	PendingGen            int64             `json:"pending_generation"`
+	InventoryAsOf         int64             `json:"inventory_as_of"`
+	InventoryStale        bool              `json:"inventory_stale"`
+	HostCapabilities      []HostCapability  `json:"host_capabilities"`
+	HostCapabilitiesAsOf  int64             `json:"host_capabilities_as_of"`
+	HostCapabilitiesStale bool              `json:"host_capabilities_stale"`
 }
 
 // NodeListResult lists directory rows.
@@ -216,9 +219,8 @@ type NodeLeaveParams struct {
 
 // NodeHeartbeatParams is the spoke keepalive.
 type NodeHeartbeatParams struct {
-	NodeID       string   `json:"node_id"`
-	AppliedGen   int64    `json:"applied_generation"`
-	Capabilities []string `json:"capabilities"`
+	NodeID     string `json:"node_id"`
+	AppliedGen int64  `json:"applied_generation"`
 }
 
 // NodeWorkItem is hub→node work offered on the session.
@@ -252,6 +254,8 @@ type NodeHeartbeatResult struct {
 type NodeWorkReportParams struct {
 	NodeID        string `json:"node_id"`
 	WorkID        string `json:"work_id"`
+	JobID         string `json:"job_id,omitempty"`
+	Kind          string `json:"kind,omitempty"`
 	OK            bool   `json:"ok"`
 	Error         string `json:"error"`
 	PayloadJSON   string `json:"payload_json"`
@@ -281,6 +285,24 @@ type NodeEnrollResult struct {
 type NodeInventoryReportParams struct {
 	NodeID        string `json:"node_id"`
 	InventoryJSON string `json:"inventory_json"`
+}
+
+// HostCapability is one observed host-level ability of a managed server
+// (a runtime engine today; later host agents share the same shape).
+type HostCapability struct {
+	Kind     string `json:"kind"`
+	State    string `json:"state"`
+	Version  string `json:"version,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Flavor   string `json:"flavor,omitempty"`
+	Reason   Text   `json:"reason,omitempty"`
+}
+
+// NodeHostCapabilitiesReportParams pushes the non-authoritative host
+// capability snapshot the hub caches on the directory node.
+type NodeHostCapabilitiesReportParams struct {
+	NodeID               string `json:"node_id"`
+	HostCapabilitiesJSON string `json:"host_capabilities_json"`
 }
 
 // NodeDesiredSubmitParams issues a new signed envelope for a node.

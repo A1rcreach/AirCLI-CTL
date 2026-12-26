@@ -299,3 +299,63 @@ func TestSessionChannelBounds(t *testing.T) {
 		t.Fatalf("binary %d %q %v", code, reason, err)
 	}
 }
+
+type stubSessions struct {
+	mu     sync.Mutex
+	enter  int
+	end    int
+	gotEnd string
+	done   chan struct{}
+}
+
+func (s *stubSessions) Enter(sessionID string) (leave func()) {
+	s.mu.Lock()
+	s.enter++
+	s.mu.Unlock()
+	return func() {}
+}
+
+func (s *stubSessions) End(_ context.Context, sessionID string) error {
+	s.mu.Lock()
+	s.end++
+	s.gotEnd = sessionID
+	s.mu.Unlock()
+	close(s.done)
+	return nil
+}
+
+func TestSessionChannelDisconnectInvokesRevokeHook(t *testing.T) {
+	stub := &stubSessions{done: make(chan struct{})}
+	s := &Server{
+		AllowedHosts: []string{"ctl.example"},
+		Bearer:       bearer,
+		NewID:        func() string { return "sess-disconnect-1" },
+		Dispatch: func(_ context.Context, _ module.Caller, _ string, req api.Request, reply func(api.Response) bool) {
+			reply(api.Response{ID: req.ID, OK: true})
+		},
+		Sessions: stub,
+	}
+	c, _, _ := channelServer(t, s)(map[string]string{NodeHeader: "node-7"})
+	if c == nil {
+		t.Fatal("no channel")
+	}
+	if err := c.Send(execRequest()); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	var resp api.Response
+	if err := c.Message(&resp); err != nil {
+		t.Fatalf("message: %v", err)
+	}
+	_, _, _ = c.Closed()
+
+	select {
+	case <-stub.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Sessions.End was not invoked on session channel close")
+	}
+	stub.mu.Lock()
+	defer stub.mu.Unlock()
+	if stub.enter != 1 || stub.end != 1 || stub.gotEnd != "sess-disconnect-1" {
+		t.Fatalf("session lifecycle mismatch: enter=%d end=%d sess=%q", stub.enter, stub.end, stub.gotEnd)
+	}
+}

@@ -34,7 +34,7 @@ func (m *Module) extOps() []module.OpDef {
 		if d.PlanOnly || d.Scope != api.ExtScopeRuntime {
 			continue
 		}
-		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: sys}
+		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: sys, HostCap: module.RequireHostCap(d.Runtime)}
 		if d.Write() {
 			def.Effect, def.Confirm = module.Write, api.ConfirmStandard
 			if d.Danger == api.DangerHigh {

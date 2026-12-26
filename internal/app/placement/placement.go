@@ -1,13 +1,9 @@
 // Package placement is the host agent's certificate placement: it writes a
-// certificate chain and the private key the host agent keeps sealed to a
-// target under one configured root, nothing else. The caller names the
-// target and the material (the chain and a reference to the sealed key);
-// the root, the owner and the modes come from the host agent's configuration.
-// The plaintext key is opened here and written only under the root.
-//
-// Every file is written as <file>.tmp, synced, renamed into place and the
-// directory synced (spi.Files.Rename), so a reader sees the old file or
-// the new one, never part of one.
+// certificate chain and the private key the host agent keeps sealed to an
+// immutable content-addressed generation directory (<target>.gen-<fp[:12]>/)
+// under one configured root. Both files are staged inside <genDir>.tmp and
+// published in a single atomic directory Rename, so a reader can never observe
+// a mismatched certificate/key pair.
 package placement
 
 import (
@@ -41,8 +37,9 @@ type CertMaterial struct {
 
 // Placed is the outcome of a placement.
 type Placed struct {
-	Chain       string // <target>.crt
-	Key         string // <target>.key
+	Dir         string // <target>.gen-<fp[:12]>
+	Chain       string // <target>.gen-<fp[:12]>/tls.crt
+	Key         string // <target>.gen-<fp[:12]>/tls.key
 	Fingerprint string // sha256 (hex) of the leaf certificate's DER
 }
 
@@ -52,8 +49,8 @@ type Keys interface {
 }
 
 // Placer places certificates under Root, owned by the account User (its
-// uid and primary group, looked up at every placement): the directory
-// 0700, the files 0600.
+// uid and primary group, looked up at every placement): directories 0700,
+// files 0600.
 type Placer struct {
 	Root      string
 	User      string
@@ -63,17 +60,40 @@ type Placer struct {
 	Keys      Keys
 }
 
-// Extensions of the placed files and of a file being written.
 const (
-	extChain = ".crt"
-	extKey   = ".key"
-	extTmp   = ".tmp"
+	fileChain = "tls.crt"
+	fileKey   = "tls.key"
+	genMarker = ".gen-"
+	extTmp    = ".tmp"
 	// MaxChain bounds a chain.
 	MaxChain = 64 << 10
 )
 
 // targetName is the last element of a target: no dot first, no slash.
-var targetName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+var (
+	targetName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	genDirName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}\.gen-[0-9a-f]{12}$`)
+)
+
+// GenDir returns the immutable generation directory path for target and leaf fingerprint.
+func GenDir(target, fingerprint string) string {
+	if len(fingerprint) > 12 {
+		fingerprint = fingerprint[:12]
+	}
+	return target + genMarker + fingerprint
+}
+
+// checkGenDir checks that genDir is <Root>/<name>.gen-<12hex>: absolute,
+// normalized, no "..", directly under the root.
+func (p *Placer) checkGenDir(genDir string) error {
+	if !strings.HasPrefix(genDir, "/") || path.Clean(genDir) != genDir || strings.Contains(genDir, "..") {
+		return fault.User(fault.Invalid, "err.detail.cert.placement_target_normalized_absolute_path", map[string]string{"target": fmt.Sprint(genDir)}, "placement generation dir %q: not a normalized absolute path", genDir)
+	}
+	if path.Dir(genDir) != p.Root || !genDirName.MatchString(path.Base(genDir)) {
+		return fault.User(fault.Invalid, "err.detail.cert.placement_target_name_lowercase_letters_digits", map[string]string{"target": fmt.Sprint(genDir), "value": fmt.Sprint(p.Root)}, "placement generation dir %q: must be %s/<name>.gen-<12hex>", genDir, p.Root)
+	}
+	return nil
+}
 
 // checkTarget checks that target is <Root>/<name>: absolute, normalized, no
 // "..", directly under the root. Symlinks are refused when the files are
@@ -88,16 +108,17 @@ func (p *Placer) checkTarget(target string) error {
 	return nil
 }
 
-// Place writes target.crt and target.key from m and returns them.
+// Place writes tls.crt and tls.key into an immutable generation directory
+// <target>.gen-<fp[:12]>/ via a single atomic directory Rename.
 func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Placed, error) {
 	if err := p.checkTarget(target); err != nil {
 		return Placed{}, err
 	}
-	leaf, err := leaf(m.Chain)
+	leafCert, err := leaf(m.Chain)
 	if err != nil {
 		return Placed{}, err
 	}
-	pub, err := x509.MarshalPKIXPublicKey(leaf.PublicKey)
+	pub, err := x509.MarshalPKIXPublicKey(leafCert.PublicKey)
 	if err != nil {
 		return Placed{}, fault.User(fault.Invalid, "err.detail.cert.placement", nil, "placement: %v", err)
 	}
@@ -126,22 +147,65 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 	if err := p.root(uid, gid); err != nil {
 		return Placed{}, err
 	}
-	out := Placed{Chain: target + extChain, Key: target + extKey, Fingerprint: sha256hex.Sum(leaf.Raw)}
-	if err := p.write(out.Key, keyPEM, uid, gid); err != nil {
+
+	fp := sha256hex.Sum(leafCert.Raw)
+	genDir := GenDir(target, fp)
+	out := Placed{
+		Dir:         genDir,
+		Chain:       path.Join(genDir, fileChain),
+		Key:         path.Join(genDir, fileKey),
+		Fingerprint: fp,
+	}
+
+	// Immutable generation directory: if already present with both files, reuse it.
+	if ok, err := p.Files.Exists(genDir); err != nil {
+		return Placed{}, err
+	} else if ok {
+		hasChain, err := p.Files.Exists(out.Chain)
+		if err != nil {
+			return Placed{}, err
+		}
+		hasKey, err := p.Files.Exists(out.Key)
+		if err != nil {
+			return Placed{}, err
+		}
+		if hasChain && hasKey {
+			return out, nil
+		}
+		if err := p.Files.RemoveTree(genDir); err != nil {
+			return Placed{}, err
+		}
+	}
+
+	tmpDir := genDir + extTmp
+	if err := p.Files.RemoveTree(tmpDir); err != nil {
 		return Placed{}, err
 	}
-	if err := p.write(out.Chain, m.Chain, uid, gid); err != nil {
+	if err := p.Files.EnsureDir(tmpDir, 0o700, uid, gid); err != nil {
+		return Placed{}, err
+	}
+	if err := p.Files.CreateExcl(path.Join(tmpDir, fileKey), keyPEM, 0o600, uid, gid); err != nil {
+		_ = p.Files.RemoveTree(tmpDir)
+		return Placed{}, err
+	}
+	if err := p.Files.CreateExcl(path.Join(tmpDir, fileChain), m.Chain, 0o600, uid, gid); err != nil {
+		_ = p.Files.RemoveTree(tmpDir)
+		return Placed{}, err
+	}
+	if err := p.Files.Rename(tmpDir, genDir); err != nil {
+		_ = p.Files.RemoveTree(tmpDir)
 		return Placed{}, err
 	}
 	return out, nil
 }
 
-// Prune removes every placed file (and every leftover .tmp) under the
-// root whose target is not in keep; it returns what it removed.
+// Prune removes every placed generation directory (and every leftover .tmp)
+// under the root not in keep (exact active generation directory paths, e.g.
+// Placed.Dir); it returns what it removed.
 func (p *Placer) Prune(ctx context.Context, keep []string) ([]string, error) {
 	kept := map[string]bool{}
 	for _, k := range keep {
-		if err := p.checkTarget(k); err != nil {
+		if err := p.checkGenDir(k); err != nil {
 			return nil, err
 		}
 		kept[k] = true
@@ -156,16 +220,20 @@ func (p *Placer) Prune(ctx context.Context, keep []string) ([]string, error) {
 	var removed []string
 	for _, n := range names {
 		f := path.Join(p.Root, n)
-		base := strings.TrimSuffix(n, extTmp)
-		tmp := base != n
-		ext := path.Ext(base)
-		if ext != extChain && ext != extKey {
+		if strings.HasSuffix(n, extTmp) {
+			if err := p.Files.RemoveTree(f); err != nil {
+				return removed, err
+			}
+			removed = append(removed, f)
 			continue
 		}
-		if !tmp && kept[path.Join(p.Root, strings.TrimSuffix(base, ext))] {
+		if !strings.Contains(n, genMarker) {
 			continue
 		}
-		if err := p.Files.Remove(f); err != nil {
+		if kept[f] {
+			continue
+		}
+		if err := p.Files.RemoveTree(f); err != nil {
 			return removed, err
 		}
 		removed = append(removed, f)
@@ -187,26 +255,6 @@ func (p *Placer) root(uid, gid int) error {
 		return err
 	}
 	return p.Files.SetOwnerMode(p.Root, 0o700, uid, gid)
-}
-
-// write puts data at f: f.tmp written and synced, then renamed over f.
-func (p *Placer) write(f string, data []byte, uid, gid int) error {
-	tmp := f + extTmp
-	if ok, err := p.Files.Exists(tmp); err != nil {
-		return err
-	} else if ok {
-		if err := p.Files.Remove(tmp); err != nil {
-			return err
-		}
-	}
-	if err := p.Files.CreateExcl(tmp, data, 0o600, uid, gid); err != nil {
-		return err
-	}
-	if err := p.Files.Rename(tmp, f); err != nil {
-		_ = p.Files.Remove(tmp)
-		return err
-	}
-	return nil
 }
 
 // leaf parses the first certificate of a PEM chain.

@@ -89,6 +89,10 @@
 | `airctl cert show NAME [flags]` |  | a site certificate with its chain |
 | `airctl events [flags]` | --before --follow --limit --since | unit state changes, drift and operation events: the newest -n, oldest first (--before SEQ for the page before; --follow shows the newest -n, default 10, then streams new ones) |
 | `airctl gateway apply [flags]` | --yes | place the sites' certificates, load the sites into the running gateway and health-check them (admin) |
+| `airctl gateway history [flags]` | --before-revision --limit | recorded immutable applied gateway revisions |
+| `airctl gateway preview [flags]` | --rollback-revision | dry-run diff plan for staged gateway sites |
+| `airctl gateway rollback [flags]` | --expect-revision --expect-sha256 --note --target-revision --yes | restore a historical gateway revision with optimistic locking (admin) |
+| `airctl gateway show [REVISION] [flags]` |  | canonical text of one gateway revision (default: newest) |
 | `airctl gateway site delete NAME [flags]` | --yes | delete a gateway site (admin) |
 | `airctl gateway site list [flags]` |  | stored gateway sites |
 | `airctl gateway site set NAME [flags]` | --cert --host --route --yes | create or replace a gateway site (admin) |
@@ -165,12 +169,12 @@
 | `airctl node token create [flags]` | --expires-in --kind --label --uses --yes | create a join token (admin) |
 | `airctl node token list [flags]` |  | list join tokens (admin) |
 | `airctl node token revoke ID [flags]` | --yes | revoke a join token (admin) |
-| `airctl notify channel create [flags]` | --config-json --credential-stdin --disabled --kind --locale --name --url | create a notification delivery channel |
+| `airctl notify channel create [flags]` | --config-json --credential-stdin --disabled --kind --name | create a notification delivery channel |
 | `airctl notify channel delete ID [flags]` |  | delete a notification delivery channel |
 | `airctl notify channel get ID [flags]` |  | show one notification delivery channel |
 | `airctl notify channel list [flags]` |  | list notification delivery channels |
 | `airctl notify channel test ID [flags]` |  | send a test notification to a channel |
-| `airctl notify channel update ID [flags]` | --config-json --credential-stdin --kind --locale --name --state --url | update a notification delivery channel |
+| `airctl notify channel update ID [flags]` | --config-json --credential-stdin --kind --name --state | update a notification delivery channel |
 | `airctl notify count [flags]` |  | how many notifications (and unread) |
 | `airctl notify delivery discard ID... [flags]` | --reason | discard dead or queued deliveries (max 100) |
 | `airctl notify delivery get ID [flags]` |  | show delivery detail and attempt timeline |
@@ -225,9 +229,10 @@
 | `airctl service backup NAME [flags]` | --mount --policy --yes | archive the service via its ACBK backup policy |
 | `airctl service builtin list [flags]` |  | airctl's own services (the control service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
-| `airctl service compose history NAME [flags]` |  | recorded versions of the project's compose files |
+| `airctl service compose history NAME [flags]` | --before-revision --limit --path | recorded versions of the project's compose files |
 | `airctl service compose import NAME [flags]` | --note --yes | record the project's files as they are on the machine |
-| `airctl service compose set NAME [flags]` | --expect-version --file --note --path --yes | write a compose file of an adopted project and record it |
+| `airctl service compose preview NAME [flags]` | --file --path | dry-run diff plan for a proposed compose file edit |
+| `airctl service compose set NAME [flags]` | --expect-sha256 --expect-version --file --note --path --yes | write a compose file of an adopted project and record it |
 | `airctl service compose show NAME [VERSION] [flags]` |  | the text of a version (default: the newest) |
 | `airctl service create NAME [flags]` | --cmd --container-user --credential --depends-on --description --env --env-path --exec --external-dep --from-file --group --hardening --home --image --monitor-path --mount --port --publish --restart --run-group --run-user --runtime --rw-path --workdir --yes | create a managed service from its contract (a systemd unit, or a container airctl creates) |
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
@@ -291,7 +296,10 @@
 | `airctl service stop NAME [flags]` | --yes | stop the unit |
 | `airctl service template list [ID] [flags]` |  | built-in templates of managed containers (with ID: its contract as JSON) |
 | `airctl service uninstall NAME [flags]` | --no-restart --restart --yes | remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is released, restarted with its vendor settings only if chosen (--restart/--no-restart; record kept) |
-| `airctl service unit NAME [flags]` |  | full unit text (admin) |
+| `airctl service unit apply NAME [flags]` | --expect-revision --expect-sha256 --note --yes | apply rendered systemd unit drop-in with optimistic locking (admin) |
+| `airctl service unit history NAME [flags]` | --before-revision --limit | recorded immutable systemd unit revisions |
+| `airctl service unit preview NAME [flags]` | --rollback-revision | dry-run diff plan for a service's systemd unit drop-in |
+| `airctl service unit show NAME [REVISION] [flags]` |  | sanitized text of one systemd unit revision (default: newest) |
 | `airctl service update NAME [flags]` | --from-file --revision --yes | replace a service's contract (compare-and-swap) |
 | `airctl setting catalog [flags]` |  | every configuration item: scope, type, range and default |
 | `airctl setting lock clear KEY [flags]` | --yes | drop the policy of a user item (admin) |

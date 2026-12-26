@@ -28,11 +28,13 @@ import (
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Repo is the module's view of a transaction.
 type Repo interface {
 	port.GatewayRepo
+	port.ConfigVersionRepo
 	port.EventRepo
 	// GetCert finds the certificate a site names (control/app/cert).
 	GetCert(name string) (dcert.Cert, error)
@@ -89,11 +91,15 @@ func (m *Module) Name() string { return "gateway" }
 func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		module.Typed(module.OpDef{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), Items: siteItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), ListFilter: siteItems()}, m.list),
 		module.Typed(module.OpDef{Op: api.OpGatewaySiteSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name })}, m.set),
 		module.Typed(module.OpDef{Op: api.OpGatewaySiteDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.Site, func(p *api.NameParams) string { return p.Name })}, m.del),
 		module.Typed(module.OpDef{Op: api.OpGatewayApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(module.Site)}, m.apply),
 		module.Typed(module.OpDef{Op: api.OpGatewayStatus, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site)}, m.status),
+		module.Typed(module.OpDef{Op: api.OpGatewayHistory, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site)}, m.history),
+		module.Typed(module.OpDef{Op: api.OpGatewayShow, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site)}, m.show),
+		module.Typed(module.OpDef{Op: api.OpGatewayPreview, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site)}, m.preview),
+		module.Typed(module.OpDef{Op: api.OpGatewayRollback, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(module.Site)}, m.rollbackOp),
 	}
 }
 
@@ -195,7 +201,14 @@ func (m *Module) del(c module.TypedCall[api.NameParams]) (any, error) {
 // apply makes the stored sites what the gateway's running generation
 // runs (converge): placed, loaded, health-checked, or rolled back to what
 // last passed.
-func (m *Module) apply(c module.TypedCall[api.Empty]) (any, error) {
+func (m *Module) apply(c module.TypedCall[api.GatewayApplyParams]) (any, error) {
+	p := c.Params
+	if p.ExpectRevision != nil && *p.ExpectRevision < 0 {
+		return nil, fault.User(fault.Invalid, "err.detail.gateway.invalid_revision", nil, "expect_revision must be non-negative")
+	}
+	if err := validate.Text(p.Note, "note", 300); p.Note != "" && err != nil {
+		return nil, err
+	}
 	g, err := m.current(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -205,7 +218,13 @@ func (m *Module) apply(c module.TypedCall[api.Empty]) (any, error) {
 		return nil, err
 	}
 	ctx := port.Detached(c.Ctx)
-	if err := m.converge(ctx, g, sites); err != nil {
+	if err := m.convergeWithVersion(ctx, g, sites, convergeOpts{
+		expectRev: p.ExpectRevision,
+		expectSHA: p.ExpectSHA256,
+		source:    api.ConfigSourceApply,
+		author:    c.Caller.User,
+		note:      p.Note,
+	}); err != nil {
 		return nil, err
 	}
 	m.publish(ctx, api.EventGatewayApplied, "gateway")
@@ -275,7 +294,7 @@ func (m *Module) status(c module.TypedCall[api.Empty]) (any, error) {
 	return res, nil
 }
 
-func siteItems() *module.ListItems {
+func siteItems() *module.ListFilter {
 	return module.FieldItems(
 		api.OpGatewaySiteList,
 		module.Site,

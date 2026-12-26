@@ -36,13 +36,13 @@ type SelfRestart struct {
 }
 
 // After is the restart to run once the reply is out.
-func (r SelfRestart) After(opID string) func(ctx context.Context) {
+func (r SelfRestart) After(opID string) func(ctx context.Context) error {
 	env := r.Env
-	return func(ctx context.Context) {
+	return func(ctx context.Context) error {
 		res, err := r.Units.Restart(ctx, r.Unit)
 		if err == nil && res == "done" {
 			env.Events.Publish(ctx, event.Kind(r.Restarted), r.Unit, opID)
-			return
+			return nil
 		}
 		reason := string(res)
 		if err != nil {
@@ -51,6 +51,7 @@ func (r SelfRestart) After(opID string) func(ctx context.Context) {
 		env.Events.Publish(ctx, event.Kind(r.RestartFailed), r.Unit, opID)
 		env.Notify(ctx, api.NotifyDraft{Topic: r.RestartFailed, Severity: api.NotifyError, Subject: r.Unit, Title: api.T(api.NotifyTitle(r.RestartFailed), "unit", r.Unit),
 			Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: api.T(api.NotifyBody(r.RestartFailed), "unit", r.Unit, "op", opID, "reason", reason)})
+		return nil
 	}
 }
 
@@ -62,7 +63,7 @@ func (r SelfRestart) Outcomes(json.RawMessage) []string {
 // Interrupted reports a restart a crash stopped after its receipt: it
 // never ran, the unit runs as before; the notification says what waits
 // for it and how to restart by hand (Promised).
-func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID string) {
+func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID string) error {
 	key := api.NotifyBody(r.RestartFailed) + "_interrupted"
 	if r.Unfinished != "" {
 		key = r.Unfinished
@@ -70,4 +71,5 @@ func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID st
 	r.Env.Events.Publish(ctx, event.Kind(r.RestartFailed), r.Unit, opID)
 	r.Env.Notify(ctx, api.NotifyDraft{Topic: r.RestartFailed, Severity: api.NotifyError, Subject: r.Unit, Title: api.T(api.NotifyTitle(r.RestartFailed), "unit", r.Unit),
 		Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: api.T(key, "unit", r.Unit, "op", opID, "retry", r.Retry)})
+	return nil
 }

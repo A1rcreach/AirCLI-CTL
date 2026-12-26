@@ -41,6 +41,7 @@
   "err.detail.node.invalid_node_name": "节点名无效",
   "err.detail.node.invalid_portable_object": "无效的便携对象 {object}/{value}",
   "err.detail.node.invalid_work_id": "无效的 work_id",
+  "err.detail.node.work_lease_owner_mismatch": "工作租约归属节点不匹配",
   "err.detail.node.issue_hub_local_cert": "无法签发 hub 本地证书",
   "err.detail.node.issue_renewed_cert": "无法签发续期证书",
   "err.detail.node.job_already": "作业已经是 {already}",

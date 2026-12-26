@@ -26,7 +26,16 @@ func (m *Module) startPolicyRunAsync(ctx context.Context, p dbackup.Policy, tg d
 		return dbackup.Run{}, fault.New(fault.Conflict, "backup target %q is disabled", tg.Name)
 	}
 	if p.SourceKind != dbackup.SourceHubControl {
-		return m.startSpokePolicyRunAsync(ctx, p, tg, trigger, scheduledFor, "")
+		if dbackup.IsHubLocalPolicy(p, m.hubNodeID()) {
+			spec, err := dbackup.ParseSourceSpec(p.SourceKind, p.SourceSpecJSON)
+			if err != nil {
+				return dbackup.Run{}, err
+			}
+			run, _, err := m.startLocalHostBackupAsync(ctx, p, tg, trigger, scheduledFor, spec)
+			return run, err
+		}
+		run, _, err := m.startSpokePolicyRunAsync(ctx, p, tg, trigger, scheduledFor, "")
+		return run, err
 	}
 
 	now := m.Clock.Now().Unix()
@@ -253,6 +262,11 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		failRun(classifyBlobErrorCode(err), err)
 		return
 	}
+	putOpts := m.buildPutOptions(tg)
+	if err := port.CheckCreateOnly(store, putOpts); err != nil {
+		failRun(classifyBlobErrorCode(err), err)
+		return
+	}
 
 	prefix, err := dbackup.TargetPrefix(tg)
 	if err != nil {
@@ -296,7 +310,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		encCh <- encOutcome{res: res, err: err}
 	}()
 
-	putMeta, putErr := store.PutStream(ctx, objectKey, encR, port.PutOptions{CreateOnly: true})
+	putMeta, putErr := store.PutStream(ctx, objectKey, encR, putOpts)
 	_ = encR.Close()
 	_ = tarR.Close()
 	tarErr := <-tarErrCh
@@ -345,7 +359,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		failRun("manifest_marshal_failed", err)
 		return
 	}
-	if _, err := store.PutStream(ctx, manifestKey, bytes.NewReader(manifestBytes), port.PutOptions{CreateOnly: true}); err != nil {
+	if _, err := store.PutStream(ctx, manifestKey, bytes.NewReader(manifestBytes), putOpts); err != nil {
 		failRun(classifyBlobErrorCode(err), err)
 		return
 	}
@@ -476,7 +490,7 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 				"target_id", tg.ID,
 				"snapshot_id", s.ID,
 				"object_key", s.ObjectKey,
-				"error", err,
+				"error", redact.Line(err.Error()),
 			)
 			m.emitRetentionBlocked(ctx, p, tg, s.ID, err)
 			m.recordAudit(ctx, "backup-retention", "system", "backup.retention.blocked", s.ID, "blocked", "retention_blocked",
@@ -490,7 +504,7 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 			"target_id", tg.ID,
 			"snapshot_id", s.ID,
 			"object_key", s.ObjectKey,
-			"error", err,
+			"error", redact.Line(err.Error()),
 		)
 		m.recordAudit(ctx, "backup-retention", "system", "backup.snapshot.prune", s.ID, "error", "retention_delete_failed",
 			formatAuditDetail("policy=%s target=%s err=%v", p.Name, tg.ID, err))

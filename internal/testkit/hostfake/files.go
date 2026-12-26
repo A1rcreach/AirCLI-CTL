@@ -9,8 +9,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -115,6 +117,13 @@ func (f *Files) Stat(abs string) (spi.FileInfo, error) {
 	return e.info, nil
 }
 
+// Lstat reports file metadata without following a final symlink (Files does
+// not model symlinks, so this matches Stat while aligning callers with
+// production os.Lstat semantics).
+func (f *Files) Lstat(abs string) (spi.FileInfo, error) {
+	return f.Stat(abs)
+}
+
 // WriteFile writes.
 func (f *Files) WriteFile(abs string, data []byte, mode uint32, uid, gid int) error {
 	f.mu.Lock()
@@ -128,15 +137,25 @@ func (f *Files) WriteFile(abs string, data []byte, mode uint32, uid, gid int) er
 	return nil
 }
 
-// CreateExcl creates.
+func (f *Files) createExclLocked(abs string, data []byte, mode uint32, uid, gid int) (*entry, error) {
+	if _, exists := f.M[abs]; exists {
+		return nil, &os.PathError{Op: "create", Path: abs, Err: os.ErrExist}
+	}
+	if err := f.parentOK(abs); err != nil {
+		return nil, err
+	}
+	e := &entry{data: append([]byte(nil), data...), info: spi.FileInfo{Mode: mode, UID: uint32(uid), GID: uint32(gid), Size: int64(len(data))}}
+	f.version(&e.info)
+	f.M[abs] = e
+	return e, nil
+}
+
+// CreateExcl creates a file atomically, failing with os.ErrExist if abs already exists.
 func (f *Files) CreateExcl(abs string, data []byte, mode uint32, uid, gid int) error {
 	f.mu.Lock()
-	_, exists := f.M[abs]
-	f.mu.Unlock()
-	if exists {
-		return &os.PathError{Op: "create", Path: abs, Err: os.ErrExist}
-	}
-	return f.WriteFile(abs, data, mode, uid, gid)
+	defer f.mu.Unlock()
+	_, err := f.createExclLocked(abs, data, mode, uid, gid)
+	return err
 }
 
 type writer struct {
@@ -156,26 +175,65 @@ func (w *writer) Close() error {
 	return nil
 }
 
-// OpenCreate opens a new file for writing.
+// OpenCreate atomically creates and opens a new file for writing.
 func (f *Files) OpenCreate(abs string, mode uint32, uid, gid int) (io.WriteCloser, error) {
-	if err := f.CreateExcl(abs, nil, mode, uid, gid); err != nil {
-		return nil, err
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return &writer{f: f, abs: abs, e: f.M[abs]}, nil
+	e, err := f.createExclLocked(abs, nil, mode, uid, gid)
+	if err != nil {
+		return nil, err
+	}
+	return &writer{f: f, abs: abs, e: e}, nil
 }
 
-// Rename renames.
+// Rename renames a file or directory within the same parent directory,
+// matching POSIX and internal/host/files semantics: refuses cross-directory
+// renames, refuses overwriting a non-empty directory (ENOTEMPTY), and refuses
+// file/directory type mismatches (ENOTDIR / EISDIR).
 func (f *Files) Rename(from, to string) error {
+	if path.Dir(from) != path.Dir(to) {
+		return &fsx.UnsafeError{Path: to, Msg: "rename across directories"}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.M[from]
 	if !ok {
 		return notExist(from)
 	}
+	if from == to {
+		return nil
+	}
+	if dst, hasDst := f.M[to]; hasDst {
+		switch {
+		case e.info.IsDir && !dst.info.IsDir:
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.ENOTDIR}
+		case !e.info.IsDir && dst.info.IsDir:
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EISDIR}
+		case e.info.IsDir && dst.info.IsDir:
+			dstPrefix := to + "/"
+			for p := range f.M {
+				if strings.HasPrefix(p, dstPrefix) {
+					return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.ENOTEMPTY}
+				}
+			}
+		}
+	}
 	delete(f.M, from)
 	f.M[to] = e
+	if e.info.IsDir {
+		prefix := from + "/"
+		var moved []string
+		for p := range f.M {
+			if strings.HasPrefix(p, prefix) {
+				moved = append(moved, p)
+			}
+		}
+		for _, p := range moved {
+			ce := f.M[p]
+			delete(f.M, p)
+			f.M[to+strings.TrimPrefix(p, from)] = ce
+		}
+	}
 	return nil
 }
 

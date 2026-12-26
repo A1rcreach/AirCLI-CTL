@@ -78,13 +78,12 @@ func (m *Module) list(c module.TypedCall[api.AuditQuery]) (any, error) {
 }
 
 func (m *Module) verify(c module.TypedCall[api.Empty]) (any, error) {
-	rs, err := m.Log.List(c.Ctx, 0, 0)
+	count, bad, head, ok, err := m.Log.VerifyChain(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	bad, head := audit.Verify(rs)
-	r := api.AuditVerifyResult{Records: int64(len(rs)), OK: bad == 0, BadSeq: bad, Head: head, Text: api.Result("result.audit.intact")}
-	if bad != 0 {
+	r := api.AuditVerifyResult{Records: count, OK: ok, BadSeq: bad, Head: head, Text: api.Result("result.audit.intact")}
+	if !ok {
 		r.Text = api.Result("result.audit.broken", "seq", fmt.Sprint(bad))
 	}
 	return r, nil

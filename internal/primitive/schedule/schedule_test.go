@@ -1,7 +1,11 @@
 package schedule
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -204,5 +208,90 @@ func TestParseRejectsInvalid(t *testing.T) {
 	spec, _ := Parse("@daily")
 	if _, err := spec.Next(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), nil); !errors.Is(err, ErrInvalidLocation) {
 		t.Fatalf("nil loc Next = %v, want ErrInvalidLocation", err)
+	}
+}
+
+// TestSharedCrossRepoVectors locks the exact boundary matrix mirrored in
+// AirCLI-Web/src/primitive/schedule so backend execution and frontend preview
+// never drift silently.
+func TestSharedCrossRepoVectors(t *testing.T) {
+	type nextVector struct {
+		Name      string `json:"name"`
+		Expr      string `json:"expr"`
+		TZ        string `json:"tz"`
+		AfterUTC  string `json:"afterUTC"`
+		WantUTC   string `json:"wantUTC,omitempty"`
+		ExpectErr string `json:"expectErr,omitempty"`
+	}
+	type fixtureFile struct {
+		Version int          `json:"version"`
+		Vectors []nextVector `json:"vectors"`
+	}
+
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	// schedule_test.go -> repo root testdata/cross-repo/schedule-next-vectors.json
+	fixturePath := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "testdata", "cross-repo", "schedule-next-vectors.json"))
+	raw, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatalf("read shared fixture %s: %v", fixturePath, err)
+	}
+	var fix fixtureFile
+	if err := json.Unmarshal(raw, &fix); err != nil {
+		t.Fatalf("parse shared fixture: %v", err)
+	}
+	if fix.Version != 1 {
+		t.Fatalf("unsupported fixture version %d", fix.Version)
+	}
+	if len(fix.Vectors) != 18 {
+		t.Fatalf("shared fixture must lock 18 vectors, got %d", len(fix.Vectors))
+	}
+
+	errByName := map[string]error{
+		"ErrNoMatch":     ErrNoMatch,
+		"ErrInvalidExpr": ErrInvalidExpr,
+	}
+
+	for _, tc := range fix.Vectors {
+		t.Run(tc.Name, func(t *testing.T) {
+			loc := mustLoc(t, tc.TZ)
+			after, err := time.Parse(time.RFC3339, tc.AfterUTC)
+			if err != nil {
+				t.Fatalf("parse afterUTC: %v", err)
+			}
+			spec, err := Parse(tc.Expr)
+			if tc.ExpectErr == "ErrInvalidExpr" {
+				if !errors.Is(err, ErrInvalidExpr) {
+					t.Fatalf("Parse(%q) err=%v, want ErrInvalidExpr", tc.Expr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", tc.Expr, err)
+			}
+			got, err := spec.Next(after, loc)
+			if tc.ExpectErr != "" {
+				wantErr := errByName[tc.ExpectErr]
+				if wantErr == nil {
+					t.Fatalf("unknown expectErr %q", tc.ExpectErr)
+				}
+				if !errors.Is(err, wantErr) {
+					t.Fatalf("Next err=%v, want %v", err, wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Next: %v", err)
+			}
+			want, err := time.Parse(time.RFC3339, tc.WantUTC)
+			if err != nil {
+				t.Fatalf("parse wantUTC: %v", err)
+			}
+			if !got.UTC().Equal(want.UTC()) {
+				t.Fatalf("Next=%v want=%v", got.UTC().Format(time.RFC3339), want.UTC().Format(time.RFC3339))
+			}
+		})
 	}
 }

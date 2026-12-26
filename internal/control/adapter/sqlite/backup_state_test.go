@@ -2,8 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,14 +10,9 @@ import (
 )
 
 func TestBackupTransitionStateGuards(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	dir := t.TempDir()
-	_ = os.Chmod(dir, 0o700)
-	db, err := Open(filepath.Join(dir, "ctl.db"), "mk-1")
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer db.Close()
+	db := openTestDB(t, "mk-1")
 
 	var tgID, polID, run1ID, run2ID, snapID string
 	tgID, polID, run1ID, run2ID, snapID = "tg-1", "pol-1", "run-1", "run-2", "snap-1"

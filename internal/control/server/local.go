@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 
@@ -27,6 +28,17 @@ type Resolver interface {
 // responses (several for a stream).
 type Dispatch func(ctx context.Context, caller module.Caller, requestID string, req api.Request, send func(api.Response) bool)
 
+// SessionLifecycle is the shared transport-session contract used by remote
+// CLI and web session channels: Enter registers the session as alive; End
+// revokes grants bound to it. Local CLI deliberately does not use this —
+// short RPC connections have no long session to hang elevation on. Local
+// grants bind to the operator account and are reclaimed by TTL,
+// explicit revoke, account disable/delete, and process-restart reconcile.
+type SessionLifecycle interface {
+	Enter(sessionID string) (leave func())
+	End(ctx context.Context, sessionID string) error
+}
+
 // Local serves the local socket: length-prefixed JSON frames, one
 // request after another per connection.
 type Local struct {
@@ -34,6 +46,7 @@ type Local struct {
 	Dispatch Dispatch
 	// NewID makes request ids.
 	NewID func() string
+	Log   *slog.Logger
 }
 
 // ListenLocal creates the local socket at path (replacing a stale one) with
@@ -93,10 +106,7 @@ func (s *Local) conn(ctx context.Context, c *net.UnixConn) {
 			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.http.local_socket_fields"), "the local socket takes no token, channel or web confirmation")})
 			return
 		}
-		// node_id is accepted so the CLI --node flag can name the execution node.
 		alive := true
-		// a session operation reads its input frames off this connection
-		// and owns it: the connection closes when the session ends
 		rctx := module.WithInbound(ctx, func() ([]byte, error) { return api.ReadFrame(c) })
 		s.Dispatch(rctx, caller, s.NewID(), req, func(r api.Response) bool {
 			if alive && api.WriteFrame(c, r) != nil {

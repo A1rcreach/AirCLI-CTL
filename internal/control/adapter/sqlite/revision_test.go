@@ -13,6 +13,7 @@ import (
 // the change (visible to it at once, committed with it) and a change that
 // rolls back takes its bump with it.
 func TestAuthzRevisionBumpsSameTx(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 	read := func() int64 {
@@ -49,6 +50,7 @@ func TestAuthzRevisionBumpsSameTx(t *testing.T) {
 // TestSessionsHoldNoPermissions: a session row names its account and
 // nothing it may do.
 func TestSessionsHoldNoPermissions(t *testing.T) {
+	t.Parallel()
 	i := strings.Index(schema, "CREATE TABLE identity_sessions(")
 	ddl := schema[i : i+strings.Index(schema[i:], ");")]
 	for _, col := range []string{"role", "perm", "scope", "class"} {
@@ -62,6 +64,7 @@ func TestSessionsHoldNoPermissions(t *testing.T) {
 // raises the entry's version, and the entry goes only with the version
 // delivered (a delivery of the older version leaves the newer queued).
 func TestRedeliveryVersion(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 	if err := s.Write(ctx, func(tx port.Tx) error {

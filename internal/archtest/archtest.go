@@ -1,5 +1,5 @@
 // Package archtest enforces the layering rules of the code base by parsing
-// Go sources (and docs/architecture for the version rule). It is used from
+// Go sources (and docs/architecture, docs/spec for the version rule). It is used from
 // tests (see archtest_test.go). The layer table lives in layers.go and is
 // shared with tools/archgraph; docs/architecture/architecture.md §2
 // explains it.
@@ -15,10 +15,12 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Module is the module path.
@@ -99,8 +101,21 @@ func useCase(pkg string) bool {
 	return ok && l.Level == 4 && l.Sub == 1
 }
 
+// isPure reports L1/L2 domain purity (port/spi/domain): no OS/net, no wall
+// clock, and no third-party imports.
 func isPure(pkg string) bool {
 	return under(pkg, []string{"internal/port", "internal/spi", "internal/domain", "internal/control/port", "internal/control/domain"})
+}
+
+// isPurePrimitive reports L0 PurePrimitives purity: no OS/net/filesystem and no
+// wall clock. Third-party imports remain gated by the thirdParty allowlist
+// (e.g. aeadstream may use golang.org/x/crypto/chacha20poly1305).
+func isPurePrimitive(pkg string) bool {
+	return under(pkg, PurePrimitives)
+}
+
+func isPureLogic(pkg string) bool {
+	return isPure(pkg) || isPurePrimitive(pkg)
 }
 
 // dataPlane are the trees of the host agent (the root machine side); the
@@ -173,11 +188,32 @@ var versionMarker = regexp.MustCompile(`(^|[^A-Za-z0-9])[vV][0-9]+($|[^A-Za-z0-9
 // group/version paths (they are the cluster's wire paths, not ours).
 var versionPaths = map[string]bool{"internal/host/kube/paths.go": true}
 
+// hasVersionDigit is an O(n) zero-allocation prefilter for versionMarker: every
+// branch of versionMarker requires 'v' or 'V' immediately followed by an ASCII digit.
+func hasVersionDigit(s string) bool {
+	for i := 0; i+1 < len(s); i++ {
+		if (s[i] == 'v' || s[i] == 'V') && s[i+1] >= '0' && s[i+1] <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
 // HasVersionMarker reports whether s contains a version marker.
-func HasVersionMarker(s string) bool { return versionMarker.MatchString(s) }
+func HasVersionMarker(s string) bool {
+	if !hasVersionDigit(s) {
+		return false
+	}
+	return versionMarker.MatchString(s)
+}
 
 // VersionDocDirs are documentation trees held to the version rule.
-var VersionDocDirs = []string{"docs/architecture"}
+var VersionDocDirs = []string{"docs/architecture", "docs/spec"}
+
+// thirdPartyDocImport matches third-party Go module import paths with a
+// semantic import version suffix (e.g. github.com/godbus/dbus/v5), which are
+// exempt in docs just as third-party imports are exempt in Go source.
+var thirdPartyDocImport = regexp.MustCompile(`[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[A-Za-z0-9._-]+)+/v[0-9]+\b`)
 
 const secretScheme = "secret:" + "//"
 
@@ -185,8 +221,11 @@ const legacyBrand = "kom" + "ari"
 
 // Check scans every Go file under root (a module root) and returns violations.
 func Check(root string) ([]Violation, error) {
-	var out []Violation
-	fset := token.NewFileSet()
+	type target struct {
+		path string
+		rel  string
+	}
+	var targets []target
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -205,25 +244,87 @@ func Check(root string) ([]Violation, error) {
 		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") && !strings.HasPrefix(rel, "test/") && !strings.HasPrefix(rel, "tools/") {
 			return nil
 		}
-		f, err := parser.ParseFile(fset, p, nil, parser.ParseComments)
-		if err != nil {
-			return err
-		}
-		out = append(out, checkFile(rel, fset, f)...)
+		targets = append(targets, target{path: p, rel: rel})
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := checkSealed(root)
-	if err != nil {
-		return nil, err
+
+	var (
+		sealed    []Violation
+		sealedErr error
+		docs      []Violation
+		docsErr   error
+		auxWG     sync.WaitGroup
+	)
+	auxWG.Add(2)
+	go func() {
+		defer auxWG.Done()
+		sealed, sealedErr = checkSealed(root)
+	}()
+	go func() {
+		defer auxWG.Done()
+		docs, docsErr = checkDocs(root)
+	}()
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(targets) && len(targets) > 0 {
+		workers = len(targets)
+	}
+	jobs := make(chan target, len(targets))
+	for _, t := range targets {
+		jobs <- t
+	}
+	close(jobs)
+
+	var (
+		mu       sync.Mutex
+		out      []Violation
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fset := token.NewFileSet()
+			var local []Violation
+			for t := range jobs {
+				f, parseErr := parser.ParseFile(fset, t.path, nil, parser.ParseComments)
+				if parseErr != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = parseErr
+					}
+					mu.Unlock()
+					return
+				}
+				local = append(local, checkFile(t.rel, fset, f)...)
+			}
+			if len(local) > 0 {
+				mu.Lock()
+				out = append(out, local...)
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	auxWG.Wait()
+
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	if sealedErr != nil {
+		return nil, sealedErr
 	}
 	out = append(out, sealed...)
-	docs, err := checkDocs(root)
 	out = append(out, docs...)
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
-	return out, err
+	return out, docsErr
 }
 
 // gatewayNeutral reports whether rel is daemon code, which must not name
@@ -241,6 +342,14 @@ func gatewayNeutral(rel string) bool {
 		}
 	}
 	return false
+}
+
+// serverAppImports is the closed set of control/app packages the transport
+// package internal/control/server is allowed to import from production files.
+var serverAppImports = map[string]bool{
+	"internal/control/app/module": true,
+	"internal/control/app/node":   true,
+	"internal/control/app/sso":    true,
 }
 
 func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
@@ -270,10 +379,10 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 		if ip == "os/exec" && pkg != "internal/primitive/execx" && !devTool(pkg) {
 			add("exec", "os/exec may only be imported by internal/primitive/execx (and dev tools); tests and test support start processes through execx too")
 		}
-		if isPure(pkg) && !isTest {
+		if isPureLogic(pkg) && !isTest {
 			if pureForbidden[ip] || strings.HasPrefix(ip, "golang.org/x/sys") {
-				add("pure", pkg+" (L1/L2) must not import "+ip)
-			} else if isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
+				add("pure", pkg+" must not import "+ip)
+			} else if isPure(pkg) && isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
 				add("pure", pkg+" (L1/L2) must not import third-party "+ip)
 			}
 		}
@@ -294,6 +403,15 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 		target := strings.TrimPrefix(ip, Module+"/")
 		if target == pkg {
 			continue
+		}
+		// metrics-dip is package-wide (not tied to the file name metrics.go): the
+		// transport package may only reach the dispatch runtime (app/module), the
+		// node session protocol (app/node) and the SSO flow (app/sso). Business
+		// modules such as app/backup and app/notify are observed only through
+		// internal/control/port interfaces (e.g. port.MetricsCollector), so a
+		// renamed or newly added server file cannot reintroduce the dependency.
+		if pkg == "internal/control/server" && !isTest && strings.HasPrefix(target, "internal/control/app/") && !serverAppImports[target] {
+			add("metrics-dip", "internal/control/server must not import "+target+"; it may import only app/module, app/node and app/sso, and must depend on internal/control/port interfaces (e.g. port.MetricsCollector) for business modules")
 		}
 		if under(target, []string{"internal/testkit/world"}) {
 			if under(pkg, []string{"internal/testkit"}) && pkg != "internal/testkit/world" {
@@ -345,6 +463,9 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 	osAlias := ""
 	ctxAlias := ""
 	apiAlias := ""
+	timeAlias := ""
+	portAlias := ""
+	spiAlias := ""
 	for _, im := range f.Imports {
 		imports[im.Path] = true
 		ip, _ := strconv.Unquote(im.Path.Value)
@@ -361,19 +482,26 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 			ctxAlias = alias
 		case Module + "/internal/api":
 			apiAlias = alias
+		case "time":
+			timeAlias = alias
+		case Module + "/internal/port", Module + "/internal/control/port":
+			portAlias = alias
+		case Module + "/internal/spi":
+			spiAlias = alias
 		}
 	}
 	isControlApp := strings.HasPrefix(pkg, "internal/control/app/") && !isTest
+	isAppOrServer := (isControlApp || strings.HasPrefix(pkg, "internal/app/") || pkg == "internal/control/server") && !isTest
 	if gatewayNeutral(rel) {
 		checkASTForbiddenToken(f, "caddy", "no-caddy", "the host agent must stay gateway-agnostic: Caddy identifiers, imports, and strings belong to internal/control/adapter/caddy (explanatory comments are permitted)", add)
 	}
 	if isTest || strings.HasPrefix(rel, "internal/testkit/") {
 		checkASTForbiddenToken(f, legacyBrand, "no-legacy-brand", "test and testkit identifiers/strings must not reference legacy brand names", add)
 	}
-	if isControlApp && pkg != "internal/control/app/wiring" && pkg != "internal/control/app/authz" {
+	if isAppOrServer && pkg != "internal/control/app/wiring" && pkg != "internal/app/wiring" && pkg != "internal/control/app/authz" {
 		checkBoundedBgContext(fset, f, ctxAlias, add)
 	}
-	if isControlApp {
+	if isAppOrServer {
 		checkNoOSTempDir(fset, f, osAlias, add)
 	}
 	checkExecPrimitives(fset, f, add)
@@ -396,19 +524,19 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 					}
 				}
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && x.Sel.Name == "Now" && isPure(pkg) && !isTest {
-				add("pure", "L1/L2 must not read the clock (time.Now); inject clock.Clock")
+			if id, ok := x.X.(*ast.Ident); ok && timeAlias != "" && timeAlias != "." && timeAlias != "_" && id.Name == timeAlias && x.Sel.Name == "Now" && isPureLogic(pkg) && !isTest {
+				add("pure", "pure logic packages must not read the clock (time.Now); inject clock.Clock")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && clockReads[x.Sel.Name] && production && pkg != "internal/primitive/clock" {
+			if id, ok := x.X.(*ast.Ident); ok && timeAlias != "" && timeAlias != "." && timeAlias != "_" && id.Name == timeAlias && clockReads[x.Sel.Name] && production && pkg != "internal/primitive/clock" {
 				add("clock", "time."+x.Sel.Name+" reads the clock; inject clock.Clock (only internal/primitive/clock calls time.Now)")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {
+			if id, ok := x.X.(*ast.Ident); ok && portAlias != "" && portAlias != "." && portAlias != "_" && id.Name == portAlias && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {
 				add("unit-of-work", pkg+" sees only its own repositories (port.UnitOfWork[R], journal.Scope[R]), not port."+x.Sel.Name)
 			}
 			if id, ok := x.X.(*ast.Ident); ok && layoutName != "" && id.Name == layoutName && rootBootstrap[x.Sel.Name] && production && !rootBootstrappers[pkg] {
 				add("root-bootstrap", pkg+" must not name layout."+x.Sel.Name+": the fresh install's service roots are the bootstrap's (app/layout, app/install); read the configured roots (port.RootCatalog, layout.Catalog)")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && slices.Contains(readOnly[pkg], x.Sel.Name) {
+			if id, ok := x.X.(*ast.Ident); ok && spiAlias != "" && spiAlias != "." && spiAlias != "_" && id.Name == spiAlias && slices.Contains(readOnly[pkg], x.Sel.Name) {
 				add("read-only", pkg+" only observes; it may not reference spi."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
@@ -470,7 +598,7 @@ func checkDocs(root string) ([]Violation, error) {
 			}
 			rel, _ := filepath.Rel(root, p)
 			for i, line := range strings.Split(string(b), "\n") {
-				if HasVersionMarker(line) {
+				if HasVersionMarker(thirdPartyDocImport.ReplaceAllString(line, "")) {
 					out = append(out, Violation{filepath.ToSlash(rel), "version", fmt.Sprintf("line %d: version marker in %q", i+1, strings.TrimSpace(line))})
 				}
 			}

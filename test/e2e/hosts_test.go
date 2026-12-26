@@ -3,6 +3,7 @@ package e2e_test
 import (
 	"encoding/json"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
+	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -105,8 +106,12 @@ func TestHostSudoersJITSlotIsolation(t *testing.T) {
 	w.Must("alice", api.OpJITGrantRequest, api.JITGrantRequestParams{
 		NodeID: "local", HostUser: "carol", Reason: "debug", TTLSeconds: 300,
 	}, &g)
-	if _, _, err := w.Files.ReadFile(jitPath, 1<<16); err != nil {
+	jitContent, _, err := w.Files.ReadFile(jitPath, 1<<16)
+	if err != nil {
 		t.Fatalf("jit sudoers drop-in missing after grant: %v", err)
+	}
+	if !strings.Contains(string(jitContent), "# airctl-jit-expires-at: ") {
+		t.Fatalf("jit sudoers drop-in missing expiry metadata header: %q", jitContent)
 	}
 	w.Must("alice", api.OpJITGrantRevoke, api.JITGrantRevokeParams{ID: g.ID}, nil)
 	if _, _, err := w.Files.ReadFile(jitPath, 1<<16); err == nil {

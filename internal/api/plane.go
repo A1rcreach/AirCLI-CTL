@@ -1,83 +1,106 @@
 package api
 
-import "strings"
+import "fmt"
 
-// controlModules are the modules the control plane (the control service)
-// owns: accounts and sign-in, authorization and its audit, the inbox, services
-// (contracts, grants; the machine side runs as plans), host users,
-// groups and SSH keys (likewise), monitor findings and history, the System
-// section, certificates. Every other operation is the host agent's; the control service
-// forwards it over the link.
-//
-// Prefix "service." covers the service domain. Host-owned ops under that
-// prefix are listed in hostExceptions (scan/check/observe/discovery run on
-// the machine; findings and history stay on the control plane).
-var controlModules = []string{"identity.", "sso.", "jit.", "access.", "audit.authz.", "sshd.", "notify.", "system.config.", "setting.", "system.events", "reconcile.", "service.", "runtime.", "system.status", "host_user.", "group.", "sshkey.", "secret.", "gateway.", "cert.", "node.", "backup."}
+// Plane identifies which plane owns and serves an operation.
+type Plane uint8
 
-// hostExceptions are operations whose names sit under a controlModules
-// prefix but which the host agent owns and executes locally.
-var hostExceptions = map[Op]struct{}{
-	OpServiceDiscoveryItems:     {},
-	OpServiceDiscoveryConfigGet: {},
-	OpServiceDiscoveryConfigSet: {},
-	OpServiceMonitorScan:        {},
-	OpServiceMonitorCheck:       {},
-	OpServiceMonitorObserve:     {},
+const (
+	PlaneUnknown Plane = iota
+	PlaneControl
+	PlaneHost
+)
+
+// Valid reports whether p is a defined plane.
+func (p Plane) Valid() bool { return p == PlaneControl || p == PlaneHost }
+
+func (p Plane) String() string {
+	switch p {
+	case PlaneControl:
+		return "control"
+	case PlaneHost:
+		return "host"
+	default:
+		return "unknown"
+	}
+}
+
+// Locality identifies whether an operation executes on a specific node or
+// globally on the Hub.
+type Locality uint8
+
+const (
+	LocalityUnknown Locality = iota
+	LocalityHubGlobal
+	LocalityNodeLocal
+)
+
+// Valid reports whether l is a defined locality.
+func (l Locality) Valid() bool { return l == LocalityHubGlobal || l == LocalityNodeLocal }
+
+func (l Locality) String() string {
+	switch l {
+	case LocalityHubGlobal:
+		return "hub_global"
+	case LocalityNodeLocal:
+		return "node_local"
+	default:
+		return "unknown"
+	}
 }
 
 // Control reports whether the control plane owns op.
 func (o Op) Control() bool {
-	if _, ok := hostExceptions[o]; ok {
-		return false
-	}
-	for _, p := range controlModules {
-		if strings.HasPrefix(string(o), p) {
-			return true
-		}
-	}
-	return false
-}
-
-// nodeLocalPrefixes are the NodeLocal control-plane prefixes from the
-// request model. Hub-global prefixes stay off this list.
-var nodeLocalPrefixes = []string{
-	"host_user.", "group.", "sshkey.", "sshd.", "service.", "runtime.",
-	"secret.", "gateway.", "reconcile.",
-}
-
-// nodeLocalNames are the NodeLocal control-plane operations named in full.
-var nodeLocalNames = map[Op]struct{}{
-	OpSystemStatus:              {},
-	OpSystemConfigShow:          {},
-	OpSystemEvents:              {},
-	OpSystemHealth:              {},
-	OpSystemControlRestart:      {},
-	OpSystemControlRekey:        {},
-	OpSystemControlRekeyPromote: {},
-	OpCertList:                  {},
-	OpCertShow:                  {},
-	OpCertImport:                {},
-	OpCertDelete:                {},
-	OpCertRenew:                 {},
-	OpCertACME:                  {},
-	OpNodeTelemetryTop:          {},
+	spec, ok := Ops[o]
+	return ok && spec.Plane == PlaneControl
 }
 
 // NodeLocal reports whether op executes on a node. Hub-global operations
-// ignore a remote NodeID and stay on the Hub. Control()==false ops are
-// always NodeLocal. access.* stays Hub-global; check items carry node_id
-// for the asked op.
+// ignore a remote NodeID and stay on the Hub.
 func (o Op) NodeLocal() bool {
-	if !o.Control() {
-		return true
+	spec, ok := Ops[o]
+	return ok && spec.Locality == LocalityNodeLocal
+}
+
+// ValidateSpec verifies that a registered operation's explicit metadata is
+// complete and internally consistent.
+func ValidateSpec(op Op, s Spec) error {
+	if op == "" {
+		return fmt.Errorf("api: empty operation name")
 	}
-	if _, ok := nodeLocalNames[o]; ok {
-		return true
+	if s.New == nil {
+		return fmt.Errorf("api: %s missing params constructor", op)
 	}
-	for _, p := range nodeLocalPrefixes {
-		if strings.HasPrefix(string(o), p) {
-			return true
+	if s.Result == nil {
+		return fmt.Errorf("api: %s missing result type", op)
+	}
+	if !s.Plane.Valid() {
+		return fmt.Errorf("api: %s missing or invalid Plane (%d)", op, s.Plane)
+	}
+	if !s.Locality.Valid() {
+		return fmt.Errorf("api: %s missing or invalid Locality (%d)", op, s.Locality)
+	}
+	if !s.Effect.Valid() {
+		return fmt.Errorf("api: %s missing or invalid Effect (%q)", op, s.Effect)
+	}
+	if s.Plane == PlaneHost && s.Locality != LocalityNodeLocal {
+		return fmt.Errorf("api: %s is PlaneHost and must declare LocalityNodeLocal (got %s)", op, s.Locality)
+	}
+	if s.Plane == PlaneHost && s.Effect == EffectSelfService {
+		return fmt.Errorf("api: %s is PlaneHost and cannot declare EffectSelfService", op)
+	}
+	if s.Session && !s.Stream {
+		return fmt.Errorf("api: %s declares Session=true without Stream=true", op)
+	}
+	return nil
+}
+
+// ValidateOps verifies every registered operation in Ops.
+func ValidateOps() error {
+	for op, s := range Ops {
+		if err := ValidateSpec(op, s); err != nil {
+			return err
 		}
 	}
-	return false
+	return nil
 }

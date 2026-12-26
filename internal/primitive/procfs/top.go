@@ -22,46 +22,53 @@ type ProcessTopEntry struct {
 	UnitName string
 }
 
-type procStatSnap struct {
-	pid      int
-	comm     string
-	state    string
-	cpuTicks uint64
-	rssBytes uint64
-	unitName string
+type procKey struct {
+	pid       int
+	startTime uint64
 }
 
-func parseProcPIDStat(raw string, pageSize uint64) (comm, state string, cpuTicks, rssBytes uint64, ok bool) {
+type procStatSnap struct {
+	pid       int
+	startTime uint64
+	comm      string
+	state     string
+	cpuTicks  uint64
+	rssBytes  uint64
+	unitName  string
+}
+
+func parseProcPIDStat(raw string, pageSize uint64) (comm, state string, cpuTicks, startTime, rssBytes uint64, ok bool) {
 	open := strings.IndexByte(raw, '(')
 	close := strings.LastIndexByte(raw, ')')
 	if open < 0 || close <= open || close+2 >= len(raw) {
-		return "", "", 0, 0, false
+		return "", "", 0, 0, 0, false
 	}
 	comm = raw[open+1 : close]
 	fields := strings.Fields(raw[close+2:])
-	// After ") ", field[0]=state, field[11]=utime, field[12]=stime, field[21]=rss
+	// After ") ", field[0]=state, field[11]=utime, field[12]=stime, field[19]=starttime, field[21]=rss
 	if len(fields) < 22 {
-		return "", "", 0, 0, false
+		return "", "", 0, 0, 0, false
 	}
 	state = fields[0]
 	utime, err1 := strconv.ParseUint(fields[11], 10, 64)
 	stime, err2 := strconv.ParseUint(fields[12], 10, 64)
+	startTime, errStart := strconv.ParseUint(fields[19], 10, 64)
 	rssPages, err3 := strconv.ParseInt(fields[21], 10, 64)
-	if err1 != nil || err2 != nil || err3 != nil {
-		return "", "", 0, 0, false
+	if err1 != nil || err2 != nil || errStart != nil || err3 != nil {
+		return "", "", 0, 0, 0, false
 	}
 	if rssPages > 0 {
 		rssBytes = uint64(rssPages) * pageSize
 	}
-	return comm, state, utime + stime, rssBytes, true
+	return comm, state, utime + stime, startTime, rssBytes, true
 }
 
-func snapshotProcs(procRoot string, pageSize uint64) map[int]procStatSnap {
+func snapshotProcs(procRoot string, pageSize uint64) map[procKey]procStatSnap {
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return nil
 	}
-	out := make(map[int]procStatSnap, len(entries))
+	out := make(map[procKey]procStatSnap, len(entries))
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -78,7 +85,7 @@ func snapshotProcs(procRoot string, pageSize uint64) map[int]procStatSnap {
 		if err != nil {
 			continue
 		}
-		comm, state, ticks, rss, ok := parseProcPIDStat(string(b), pageSize)
+		comm, state, ticks, startTime, rss, ok := parseProcPIDStat(string(b), pageSize)
 		if !ok {
 			continue
 		}
@@ -86,13 +93,14 @@ func snapshotProcs(procRoot string, pageSize uint64) map[int]procStatSnap {
 		if cb, err := os.ReadFile(filepath.Join(procRoot, name, "cgroup")); err == nil {
 			unit = UnitOfCgroup(string(cb))
 		}
-		out[pid] = procStatSnap{
-			pid:      pid,
-			comm:     comm,
-			state:    state,
-			cpuTicks: ticks,
-			rssBytes: rss,
-			unitName: unit,
+		out[procKey{pid: pid, startTime: startTime}] = procStatSnap{
+			pid:       pid,
+			startTime: startTime,
+			comm:      comm,
+			state:     state,
+			cpuTicks:  ticks,
+			rssBytes:  rss,
+			unitName:  unit,
 		}
 	}
 	return out
@@ -139,14 +147,19 @@ func SampleTopProcesses(ctx context.Context, limit int, window time.Duration) (b
 		ncpu = 1
 	}
 
+	byCPU, byMem = computeTopProcesses(snap1, snap2, totalDelta, ncpu, limit)
+	return byCPU, byMem, nil
+}
+
+func computeTopProcesses(snap1, snap2 map[procKey]procStatSnap, totalDelta uint64, ncpu float64, limit int) (byCPU []ProcessTopEntry, byMem []ProcessTopEntry) {
 	all := make([]ProcessTopEntry, 0, len(snap2))
-	for pid, s2 := range snap2 {
+	for key, s2 := range snap2 {
 		var pct float64
-		if s1, ok := snap1[pid]; ok && totalDelta > 0 && s2.cpuTicks >= s1.cpuTicks {
+		if s1, ok := snap1[key]; ok && totalDelta > 0 && s2.cpuTicks >= s1.cpuTicks {
 			pct = float64(s2.cpuTicks-s1.cpuTicks) / float64(totalDelta) * 100.0 * ncpu
 		}
 		all = append(all, ProcessTopEntry{
-			PID:      pid,
+			PID:      s2.pid,
 			Comm:     s2.comm,
 			State:    s2.state,
 			CPUPct:   pct,
@@ -178,5 +191,5 @@ func SampleTopProcesses(ctx context.Context, limit int, window time.Duration) (b
 	if len(byMem) > limit {
 		byMem = byMem[:limit]
 	}
-	return byCPU, byMem, nil
+	return byCPU, byMem
 }

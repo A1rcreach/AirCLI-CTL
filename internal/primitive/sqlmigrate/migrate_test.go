@@ -155,3 +155,22 @@ func TestEnsureRefusesDriftedExisting(t *testing.T) {
 		t.Fatalf("got %v, want Conflict", err)
 	}
 }
+
+func TestSchemaObjectsCacheRespectsCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := SchemaIdentity(ctx, testSchema); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled ctx got %v, want context.Canceled", err)
+	}
+	id1, err := SchemaIdentity(context.Background(), testSchema)
+	if err != nil {
+		t.Fatalf("first SchemaIdentity: %v", err)
+	}
+	id2, err := SchemaIdentity(context.Background(), testSchema)
+	if err != nil {
+		t.Fatalf("second SchemaIdentity: %v", err)
+	}
+	if id1 != id2 || id1 == "" {
+		t.Fatalf("cached SchemaIdentity mismatch: %q vs %q", id1, id2)
+	}
+}

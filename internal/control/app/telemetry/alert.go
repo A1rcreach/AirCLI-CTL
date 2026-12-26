@@ -248,6 +248,24 @@ func (m *nodeAlertMachine) evaluate(nodeID string, now, lastSeen int64, snap api
 				}
 			}
 		}
+		if raid := snap.Capabilities.RAID; raid != nil {
+			for _, a := range raid.Arrays {
+				val := 0.0
+				if a.Degraded {
+					val = 1.0
+				}
+				evalMetric(fmt.Sprintf("raid:%s", a.Name), "raid", a.Name, "critical", val, a.Degraded, !a.Degraded, 0)
+			}
+		}
+		if zfs := snap.Capabilities.ZFS; zfs != nil {
+			for _, p := range zfs.Pools {
+				val := 0.0
+				if p.Degraded {
+					val = 1.0
+				}
+				evalMetric(fmt.Sprintf("zfs:%s", p.Name), "zfs", p.Name, "critical", val, p.Degraded, !p.Degraded, 0)
+			}
+		}
 	}
 
 	return out

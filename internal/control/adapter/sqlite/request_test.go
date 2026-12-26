@@ -14,6 +14,7 @@ import (
 // transaction; a rolled-back one does not; the request's audit result
 // clears the mark.
 func TestRequestCommitMark(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := port.WithRequest(context.Background(), "r1")
 	commit := func(id string) port.Commit {
@@ -45,6 +46,7 @@ func TestRequestCommitMark(t *testing.T) {
 // A request writes ctl.db in one transaction: a second one is refused
 // (AIR-INTERNAL) and writes nothing.
 func TestRequestOneWrite(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := port.WithRequest(context.Background(), "r1")
 	put := func(name string) error {
@@ -57,7 +59,7 @@ func TestRequestOneWrite(t *testing.T) {
 		t.Fatalf("second write: %v", err)
 	}
 	_ = s.Read(context.Background(), func(tx port.Tx) error {
-		if _, err := tx.Account("b"); fault.KindOf(err) != fault.NotFound {
+		if _, found, err := tx.Account("b"); err != nil || found {
 			t.Errorf("the refused write stored b: %v", err)
 		}
 		return nil
@@ -88,6 +90,7 @@ func TestRequestOneWrite(t *testing.T) {
 // A write that commits and fails the request (port.CommitWith) returns
 // the error after the commit and records its fault kind and message.
 func TestCommitWithRecordsOutcome(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := port.WithRequest(context.Background(), "r1")
 	bad := fault.User(fault.Denied, "err.detail.host.wrong_user_name_password_or_code", nil, "wrong user name, password or code")
@@ -104,7 +107,7 @@ func TestCommitWithRecordsOutcome(t *testing.T) {
 	var a port.Account
 	_ = s.Read(context.Background(), func(tx port.Tx) error {
 		c, _ = tx.Committed("r1")
-		a, _ = tx.Account("a")
+		a, _, _ = tx.Account("a")
 		return nil
 	})
 	if !c.Done || c.Kind != string(fault.Denied) || c.Reason != bad.Error() || a.Failures != 1 {

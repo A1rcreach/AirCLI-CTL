@@ -11,13 +11,14 @@ import (
 type WorkKind string
 
 const (
-	WorkSyncExtract   WorkKind = "sync.extract"
-	WorkSyncApply     WorkKind = "sync.apply"
-	WorkRestoreFetch  WorkKind = "restore.fetch"
-	WorkRestoreApply  WorkKind = "restore.apply"
-	WorkRestoreAbort  WorkKind = "restore.abort"
-	WorkBackupRun     WorkKind = "backup.run"
-	WorkBackupRestore WorkKind = "backup.restore"
+	WorkSyncExtract    WorkKind = "sync.extract"
+	WorkSyncApply      WorkKind = "sync.apply"
+	WorkRestoreFetch   WorkKind = "restore.fetch"
+	WorkRestoreApply   WorkKind = "restore.apply"
+	WorkRestoreAbort   WorkKind = "restore.abort"
+	WorkRestoreConfirm WorkKind = "restore.confirm"
+	WorkBackupRun      WorkKind = "backup.run"
+	WorkBackupRestore  WorkKind = "backup.restore"
 )
 
 // BackupRunWorkMeta is the credential-free work item payload delivered on

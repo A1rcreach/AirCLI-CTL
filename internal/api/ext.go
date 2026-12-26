@@ -330,7 +330,7 @@ func withExtensions(ops map[Op]Spec) map[Op]Spec {
 		if d.PlanOnly {
 			continue
 		}
-		s := Spec{New: d.New, Result: d.Result, Resource: Target{Kind: ResourceSystem}, Stream: d.Session, Session: d.Session}
+		s := Spec{Plane: PlaneControl, Locality: LocalityNodeLocal, Effect: d.Effect, New: d.New, Result: d.Result, Resource: Target{Kind: ResourceSystem}, Stream: d.Session, Session: d.Session}
 		if d.Scope == ExtScopeService {
 			s.Resource = Target{Kind: ResourceService, Field: "name"}
 		}

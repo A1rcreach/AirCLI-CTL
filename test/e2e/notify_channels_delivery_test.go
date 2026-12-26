@@ -359,7 +359,7 @@ func TestNotifyEscalationReArmsAndTransientAbsorptionWorksAfterResolve(t *testin
 
 	// Create primary and escalation channels + route with EscalateAfterSec=60.
 	chEsc, err := callNotify(t, h.hubMod, api.OpNotifyChannelCreate, &api.NotifyChannelCreateParams{
-		Name: "esc-ch", Kind: "webhook", URL: "https://hooks.example.com/esc",
+		Name: "esc-ch", Kind: "webhook", Config: json.RawMessage(`{"url":"https://hooks.example.com/esc"}`),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -81,6 +81,7 @@ func secret(n int) []byte { return bytes.Repeat([]byte{0xA5}, n) }
 // default, with a generated password that lands in the root-only file
 // and never in the output; a second run (an upgrade) changes nothing.
 func TestAdminBootstrapEmptyStore(t *testing.T) {
+	t.Parallel()
 	s, w := &fakeStore{}, &written{}
 	var out bytes.Buffer
 	b := adminBootstrap{User: DefaultAdminUser, PasswordFile: initialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
@@ -112,6 +113,7 @@ func TestAdminBootstrapEmptyStore(t *testing.T) {
 // --admin-user names the administrator; --admin-password-stdin gives its
 // password, and no file is written.
 func TestAdminBootstrapNamedWithPassword(t *testing.T) {
+	t.Parallel()
 	s, w := &fakeStore{}, &written{}
 	var out bytes.Buffer
 	b := adminBootstrap{User: "aircreach", Password: []byte("correct horse battery"), PasswordFile: initialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
@@ -130,6 +132,7 @@ func TestAdminBootstrapNamedWithPassword(t *testing.T) {
 // added beside an existing administrator (aircreach), no password is
 // reset, and a store without administrators is reported, not changed.
 func TestAdminBootstrapKeepsExistingStore(t *testing.T) {
+	t.Parallel()
 	for name, accounts := range map[string][]api.AccountInfo{
 		"administrator": {{Name: "aircreach", Roles: []string{port.RoleAdmin}, Password: true}},
 		"no admin":      {{Name: "alice", Roles: []string{"user"}, Password: true}},
@@ -149,6 +152,7 @@ func TestAdminBootstrapKeepsExistingStore(t *testing.T) {
 // A bootstrap that created the account but did not set its password (the
 // store holds that administrator alone, without a password) resumes.
 func TestAdminBootstrapResumes(t *testing.T) {
+	t.Parallel()
 	s, w := &fakeStore{fail: api.OpIdentityPasswd}, &written{}
 	var out bytes.Buffer
 	b := adminBootstrap{User: "admin", PasswordFile: initialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
@@ -167,6 +171,7 @@ func TestAdminBootstrapResumes(t *testing.T) {
 // --admin-user follows the account name rules and refuses reserved names;
 // --admin-password-stdin takes one line of 12..1024 characters.
 func TestAdminFlagsChecks(t *testing.T) {
+	t.Parallel()
 	for _, ok := range []string{"admin", "aircreach", "ops_admin"} {
 		if err := checkAdminUser(ok); err != nil {
 			t.Errorf("%s: %v", ok, err)
@@ -191,6 +196,7 @@ func TestAdminFlagsChecks(t *testing.T) {
 // only feeds the managed program. The control service's configuration is
 // read from the same tree.
 func TestEnsureGatewayProgramDecisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	var out bytes.Buffer
 	off := install.DefaultConfig()
@@ -232,6 +238,7 @@ func TestEnsureGatewayProgramDecisions(t *testing.T) {
 // Without a web section the host agent still has a default units.control,
 // but daemonSettings and ctlUnit report no control service.
 func TestDaemonSettingsWithoutWeb(t *testing.T) {
+	t.Parallel()
 	cfg := install.DefaultConfig()
 	if cfg.Units.Control != install.DefaultControlUnit {
 		t.Fatalf("default units.control %q", cfg.Units.Control)
@@ -248,6 +255,7 @@ func TestDaemonSettingsWithoutWeb(t *testing.T) {
 // With an applied record, the daemon consumes those names and refuses to
 // start when config.json names a different set.
 func TestDaemonAppliedUnits(t *testing.T) {
+	t.Parallel()
 	cfg := install.DefaultConfig()
 	l := layout.Layout{Root: cfg.Root}
 	fs := hostfake.NewFiles(l.Etc())

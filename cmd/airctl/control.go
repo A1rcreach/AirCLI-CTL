@@ -29,6 +29,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/signkey"
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
+	jitapp "github.com/A1rcreach/AirCLI-CTL/internal/control/app/jit"
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
@@ -152,8 +153,12 @@ func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, 
 		return err
 	}
 	go func() { <-ctx.Done(); _ = l.Close() }()
+	var sessions ctlserver.SessionLifecycle
+	if ctl.JIT != nil {
+		sessions = jitapp.Bridge{Module: ctl.JIT, Live: ctl.JIT.Live, Stopping: func() bool { return ctx.Err() != nil }}
+	}
 	r := &ctlserver.Remote{Admission: adm, Bearer: ctl.Identity.Bearer, Dispatch: ctl.Dispatcher.Dispatch,
-		NewID: ids.Random{Clock: clock.System{}}.New, Log: log}
+		NewID: ids.Random{Clock: clock.System{}}.New, Sessions: sessions, Log: log}
 	bg.Add(1)
 	go func() {
 		defer bg.Done()

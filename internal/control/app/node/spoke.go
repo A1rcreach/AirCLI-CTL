@@ -24,6 +24,7 @@ type SessionPeer interface {
 	WorkReport(ctx context.Context, p api.NodeWorkReportParams) error
 	DesiredAck(ctx context.Context, p api.NodeDesiredAckParams) error
 	InventoryReport(ctx context.Context, p api.NodeInventoryReportParams) error
+	HostCapabilitiesReport(ctx context.Context, p api.NodeHostCapabilitiesReportParams) error
 	NotifyReport(ctx context.Context, p api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error)
 	BackupGrant(ctx context.Context, p api.NodeBackupGrantParams) (api.NodeBackupGrantResult, error)
 	BackupReport(ctx context.Context, p api.NodeBackupReportParams) error
@@ -72,6 +73,11 @@ func (p *inprocPeer) InventoryReport(ctx context.Context, params api.NodeInvento
 	return err
 }
 
+func (p *inprocPeer) HostCapabilitiesReport(ctx context.Context, params api.NodeHostCapabilitiesReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeHostCapabilitiesReport, &params)
+	return err
+}
+
 func (p *inprocPeer) NotifyReport(ctx context.Context, params api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error) {
 	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeNotifyReport, &params)
 	if err != nil {
@@ -102,7 +108,6 @@ func (p *inprocPeer) Close() error { return nil }
 type SpokeLoop struct {
 	Module       *Module
 	Dial         DialFunc
-	Caps         []string
 	MinSleep     time.Duration
 	MaxSleep     time.Duration
 	JitterSample func() float64
@@ -249,7 +254,7 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 	var muxPeer MuxPeer
 	if mp, ok := peer.(MuxPeer); ok {
 		muxPeer = mp
-		welcome, err := mp.Hello(sctx, ControlHello{NodeID: nodeID, Capabilities: s.Caps, AppliedGen: appliedGen})
+		welcome, err := mp.Hello(sctx, ControlHello{NodeID: nodeID, AppliedGen: appliedGen})
 		if err != nil {
 			return err
 		}
@@ -294,10 +299,11 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			return err
 		}
 		s.Module.PushInventory(sctx, peer, nodeID)
+		_ = s.Module.PushHostCapabilities(sctx, peer, nodeID)
 		if !localHub && s.Module.NotifyForwardSource != nil {
 			_ = s.Module.NotifyForwardSource.FlushToHub(sctx, peer)
 		}
-		hb, err := peer.Heartbeat(sctx, api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: appliedGen, Capabilities: s.Caps})
+		hb, err := peer.Heartbeat(sctx, api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: appliedGen})
 		if err != nil {
 			return err
 		}

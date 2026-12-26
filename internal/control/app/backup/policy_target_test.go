@@ -19,12 +19,13 @@ import (
 
 // P1 #10: pendingKeys TTL expiry (15m) and capacity cap (16).
 func TestPendingRecoveryKeysTTLExpiryAndCapacityEviction(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	clk := hostfake.NewClock(time.Unix(10000, 0))
 	mod := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, RecCodec: fakeRecCodec{}}
 
 	callInit := func() api.BackupRecoveryKeyInitResult {
-		res, err := mod.recoveryKeyInit(module.TypedCall[api.BackupRecoveryKeyInitParams]{
+		res, err := mod.recovery().init(module.TypedCall[api.BackupRecoveryKeyInitParams]{
 			Call: &module.Call{
 				Ctx:    context.Background(),
 				Caller: module.Caller{User: "admin"},
@@ -53,7 +54,7 @@ func TestPendingRecoveryKeysTTLExpiryAndCapacityEviction(t *testing.T) {
 	// TTL expiry test.
 	fresh := callInit()
 	clk.Advance(pendingKeyTTL + time.Second)
-	if _, err := mod.recoveryKeyConfirm(module.TypedCall[api.BackupRecoveryKeyConfirmParams]{Call: &module.Call{
+	if _, err := mod.recovery().confirm(module.TypedCall[api.BackupRecoveryKeyConfirmParams]{Call: &module.Call{
 		Ctx:    context.Background(),
 		Caller: module.Caller{User: "admin"},
 	},
@@ -68,6 +69,7 @@ func TestPendingRecoveryKeysTTLExpiryAndCapacityEviction(t *testing.T) {
 
 // P2 #11 & #12: targetUpdate validates replaced secret & resets probe_state; policyUpdate resets chain_head_sha256 on TargetID switch.
 func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	clk := hostfake.NewClock(time.Unix(20000, 0))
 	mod := &Module{Store: repo, Sealer: &hostfake.Sealer{}, Clock: clk, IDs: ids.Random{Clock: clk}}
@@ -98,27 +100,27 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 	})
 
 	// Invalid S3 secret on replace must be rejected.
-	if _, err := mod.targetUpdate(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
+	if _, err := mod.targets().update(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
 		Ctx: context.Background(),
 	},
 		Params: &api.BackupTargetUpdateParams{
 			ID: "t1", Name: "s3-1", Config: json.RawMessage(t1Cfg),
 			SecretAction: "replace", Secret: json.RawMessage(`{"access_key_id":""}`),
 			TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
-			RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+			RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: ptrOf(true),
 		},
 	}); err == nil {
 		t.Fatal("expected invalid S3 secret to be rejected on replace")
 	}
 
 	// Valid config/secret change must reset probe_state to unprobed.
-	updRes, err := mod.targetUpdate(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
+	updRes, err := mod.targets().update(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
 		Ctx: context.Background(),
 	}, Params: &api.BackupTargetUpdateParams{
 		ID: "t1", Name: "s3-1", Config: json.RawMessage(`{"endpoint":"https://s3.example.com","bucket":"b2","region":"us-east-1","prefix":"","addressing":"path"}`),
 		SecretAction: "replace", Secret: json.RawMessage(`{"access_key_id":"AKIA2","secret_access_key":"SEC2"}`),
 		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
-		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: ptrOf(true),
 	},
 	})
 	if err != nil {
@@ -138,7 +140,7 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 		ChainHeadSHA256: strings.Repeat("e", 64),
 	})
 	enFalse, drill, thresh := false, 30, 3
-	if _, err := mod.policyUpdate(module.TypedCall[api.BackupPolicyUpdateParams]{Call: &module.Call{
+	if _, err := mod.policies().update(module.TypedCall[api.BackupPolicyUpdateParams]{Call: &module.Call{
 		Ctx: context.Background(),
 	}, Params: &api.BackupPolicyUpdateParams{
 		ID: "p1", Name: "hub-p", SourceSpec: json.RawMessage(`{}`), TargetID: "t2",
@@ -155,6 +157,7 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 }
 
 func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766700000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -186,7 +189,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	repo.MustInsertTarget(t, tg2)
 
 	// 1. targetProbe on tg-1 with NO enabled bound policies -> MUST NOT emit backup.target.unreachable.
-	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
+	if _, err := m.targets().probe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
 		t.Fatalf("targetProbe unbound: %v", err)
 	}
 	for _, s := range notif.snapshot() {
@@ -207,7 +210,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	repo.MustInsertPolicy(t, pol)
 
 	// 2. targetProbe on tg-1 with enabled bound policy -> emits backup.target.unreachable.
-	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
+	if _, err := m.targets().probe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
 		t.Fatalf("targetProbe bound: %v", err)
 	}
 	fired := false
@@ -224,7 +227,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	enabledTrue := true
 	drillZero := 0
 	threshOne := 1
-	if _, err := m.policyUpdate(module.TypedCall[api.BackupPolicyUpdateParams]{Call: &module.Call{
+	if _, err := m.policies().update(module.TypedCall[api.BackupPolicyUpdateParams]{Call: &module.Call{
 		Ctx: ctx,
 	}, Params: &api.BackupPolicyUpdateParams{
 		ID: "p-1", Name: "pol", SourceSpec: json.RawMessage(`{}`), TargetID: "tg-2",
@@ -248,13 +251,13 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	// 4. Disable tg-2 via targetUpdate -> resolves both tg-2 and bound policy p-1 alerts.
 	beforeCount := len(notif.snapshot())
 	enabledFalse := false
-	if _, err := m.targetUpdate(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
+	if _, err := m.targets().update(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
 		Ctx: ctx,
 	}, Params: &api.BackupTargetUpdateParams{
 		ID: "tg-2", Name: "t2", Config: json.RawMessage(`{"path":"/tmp/t2"}`),
 		TransferMode: string(dbackup.TransferHubRelay), NetworkScope: string(dbackup.NetworkPublic),
 		ConditionalCreate: string(dbackup.ConditionalRequired), RetentionLock: json.RawMessage(`{"mode":"none"}`),
-		SecretAction: "keep", Enabled: enabledFalse,
+		SecretAction: "keep", Enabled: &enabledFalse,
 	},
 	}); err != nil {
 		t.Fatalf("targetUpdate disable tg-2: %v", err)
@@ -279,7 +282,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 
 	// 5. Delete tg-1 via targetDelete -> resolves tg-1 target-level alerts.
 	beforeDel := len(notif.snapshot())
-	if _, err := m.targetDelete(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
+	if _, err := m.targets().delete(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
 		t.Fatalf("targetDelete tg-1: %v", err)
 	}
 	afterDel := notif.snapshot()[beforeDel:]
@@ -295,6 +298,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 }
 
 func TestDormantZeroNoiseAndDisableResolvesAlerts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766600000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -335,7 +339,7 @@ func TestDormantZeroNoiseAndDisableResolvesAlerts(t *testing.T) {
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
 	})
-	if _, err := m.setPolicyEnabled(ctx, "p-on", false); err != nil {
+	if _, err := m.policies().disable(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "p-on"}}); err != nil {
 		t.Fatalf("setPolicyEnabled(false): %v", err)
 	}
 	resolvedTopics := map[string]bool{}

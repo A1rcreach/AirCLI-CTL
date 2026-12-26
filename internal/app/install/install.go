@@ -681,13 +681,32 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 	// the gateway sockets stop only when the snapshot has no unit file
 	// for them: a running control service holds their listeners, which a
 	// socket unit started again could not bind
+	var disableErrs []error
 	for _, u := range in.rollbackStop(m) {
-		if st, err := in.Units.Status(ctx, u); err == nil && st.LoadState != "not-found" && st.ActiveState != "inactive" {
+		st, stErr := in.Units.Status(ctx, u)
+		if stErr != nil {
+			if fault.KindOf(stErr) == fault.NotFound || st.LoadState == "not-found" {
+				continue
+			}
+			disableErrs = append(disableErrs, fmt.Errorf("status %s: %w", u, stErr))
 			if _, err := in.Units.Stop(ctx, u); err != nil {
-				return m, err
+				return m, errors.Join(append(disableErrs, err)...)
+			}
+			if err := in.Units.Disable(ctx, u); err != nil {
+				disableErrs = append(disableErrs, fmt.Errorf("disable %s: %w", u, err))
+			}
+			continue
+		}
+		if st.LoadState != "not-found" && st.ActiveState != "inactive" {
+			if _, err := in.Units.Stop(ctx, u); err != nil {
+				return m, errors.Join(append(disableErrs, err)...)
 			}
 		}
-		_ = in.Units.Disable(ctx, u)
+		if st.LoadState != "not-found" {
+			if err := in.Units.Disable(ctx, u); err != nil {
+				disableErrs = append(disableErrs, fmt.Errorf("disable %s: %w", u, err))
+			}
+		}
 	}
 	// directories first (owners/modes), then files and links
 	for _, dirs := range []bool{true, false} {
@@ -696,27 +715,30 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 				continue
 			}
 			if err := in.Snapshots.Restore(m, e); err != nil {
-				return m, fmt.Errorf("restore %s: %w", e.Path, err)
+				return m, errors.Join(append(disableErrs, fmt.Errorf("restore %s: %w", e.Path, err))...)
 			}
 		}
 	}
 	if err := in.Units.DaemonReload(ctx); err != nil {
-		return m, err
+		return m, errors.Join(append(disableErrs, err)...)
 	}
 	for _, u := range m.Units {
 		if u.Enabled {
 			if err := in.Units.Enable(ctx, u.Unit); err != nil {
-				return m, err
+				return m, errors.Join(append(disableErrs, err)...)
 			}
 		}
 		if u.Active {
 			if _, err := in.Units.Start(ctx, u.Unit); err != nil {
-				return m, err
+				return m, errors.Join(append(disableErrs, err)...)
 			}
 		}
 	}
 	if err := in.Snapshots.Retire(m.ID); err != nil {
-		return m, err
+		return m, errors.Join(append(disableErrs, err)...)
+	}
+	if len(disableErrs) > 0 {
+		return m, errors.Join(disableErrs...)
 	}
 	in.say("rolled back to the installation before %s", m.ID)
 	return m, nil

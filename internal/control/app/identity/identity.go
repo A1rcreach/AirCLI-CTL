@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -63,6 +64,16 @@ type Module struct {
 	Sealer      port.Sealer
 	Values      SettingReader
 	Decoy       string
+	// OnSessionsEnded is invoked after login sessions are revoked (logout,
+	// session.revoke, session.revoke_all, account disable) so session-bound
+	// JIT grants are reclaimed. Nil skips the hook.
+	OnSessionsEnded func(ctx context.Context, sessionIDs []string) error
+	// OnAccountEnded is invoked after an account is disabled or deleted so
+	// every JIT grant of that account, including operator bindings, is revoked.
+	OnAccountEnded func(ctx context.Context, account string) error
+	// OnTokenEnded is invoked after an API token is revoked so grants bound
+	// to that token are reclaimed.
+	OnTokenEnded func(ctx context.Context, tokenID string) error
 }
 
 // The real reasons of a failed login: recorded in the audit result
@@ -132,17 +143,23 @@ func (m *Module) Lookup(ctx context.Context, name string) (module.Caller, error)
 	if err := did.ValidName(name, "account"); err != nil {
 		return module.Caller{}, err
 	}
-	a, err := m.account(ctx, func(r Repo) (port.Account, error) { return r.Account(name) })
+	a, err := m.account(ctx, func(r Repo) (port.Account, error) { return requireAccount(r, name) })
 	if err != nil {
-		return module.Caller{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(name)}, "account %s does not exist", name)
+		return module.Caller{}, err
 	}
 	return callerOf(a), nil
 }
 
 func (m *Module) usable(ctx context.Context, name string) (port.Account, error) {
 	var a port.Account
-	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.Account(name); return err })
-	if err != nil || a.Disabled {
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = requireAccount(r, name); return err })
+	if err != nil {
+		if fault.KindOf(err) == fault.NotFound {
+			return a, fault.User(fault.Denied, "err.detail.identity.cannot_sign_in", map[string]string{"name": fmt.Sprint(name)}, "%s cannot sign in", name)
+		}
+		return a, err
+	}
+	if a.Disabled {
 		return a, fault.User(fault.Denied, "err.detail.identity.cannot_sign_in", map[string]string{"name": fmt.Sprint(name)}, "%s cannot sign in", name)
 	}
 	return a, nil
@@ -183,7 +200,7 @@ func (m *Module) sessionAccount(ctx context.Context, token string) (port.Account
 		if sessErr != nil || sess.ExpiresAt <= now {
 			return nil
 		}
-		a, accErr = r.Account(sess.User)
+		a, accErr = requireAccount(r, sess.User)
 		return nil
 	})
 	if err != nil {
@@ -318,7 +335,7 @@ func (m *Module) login(c module.TypedCall[api.LoginParams]) (any, error) {
 			return nil, err
 		}
 		err = m.Store.Write(c.Ctx, func(r Repo) error {
-			cur, err := r.Account(p.Account)
+			cur, err := requireAccount(r, p.Account)
 			if err != nil {
 				return err
 			}
@@ -343,7 +360,7 @@ func (m *Module) login(c module.TypedCall[api.LoginParams]) (any, error) {
 	s := port.Session{TokenSHA256: tokenHash(token), ID: m.Env.IDs.New(), User: p.Account, Via: c.Caller.Via, CreatedAt: now.Unix(), LastSeenAt: now.Unix(),
 		ExpiresAt: now.Unix() + int64(ttl/time.Second)}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		cur, err := r.Account(p.Account)
+		cur, err := requireAccount(r, p.Account)
 		if err != nil {
 			return err
 		}
@@ -393,7 +410,7 @@ func (m *Module) lockout(ctx context.Context) (did.Lockout, error) {
 
 func (m *Module) ownAccount(c *module.Call) (port.Account, error) {
 	var a port.Account
-	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(c.Caller.User); return err })
+	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = requireAccount(r, c.Caller.User); return err })
 	if errors.Is(err, fault.NotFound) {
 		return a, fault.User(fault.Conflict, "err.detail.identity.account_account_store", map[string]string{"name": fmt.Sprint(c.Caller.User)}, "%s is not an account of the account store", c.Caller.User)
 	}
@@ -453,7 +470,7 @@ func (m *Module) totpConfirm(c module.TypedCall[api.TOTPCodeParams]) (any, error
 func (m *Module) totpDisable(c module.TypedCall[api.TOTPDisableParams]) (any, error) {
 	p := c.Params
 	var a port.Account
-	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.Account); return err })
+	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = requireAccount(r, p.Account); return err })
 	if err != nil {
 		return nil, err
 	}
@@ -480,14 +497,37 @@ func (m *Module) totpDisable(c module.TypedCall[api.TOTPDisableParams]) (any, er
 	return api.OpResult{Text: api.Result("result.identity.totp_removed", "user", a.User)}, nil
 }
 
+func (m *Module) notifySessionsEnded(ctx context.Context, sessionIDs []string) {
+	if m.OnSessionsEnded == nil || len(sessionIDs) == 0 {
+		return
+	}
+	if err := m.OnSessionsEnded(ctx, sessionIDs); err != nil {
+		// Grants stay non-terminal. The login session is already gone, so
+		// the periodic sweep reclaims them.
+		slog.Error("jit revoke after login session end failed", "sessions", len(sessionIDs), "err", err)
+	}
+}
+
 func (m *Module) logout(c module.TypedCall[api.LogoutParams]) (any, error) {
 	if c.Caller.Via != ViaRemote && !strings.HasPrefix(c.Caller.Via, ViaWeb) {
 		return nil, fault.User(fault.Denied, "err.detail.identity.web_console_remote_cli_entry_end", nil, "only the web console and the remote CLI entry end sessions")
 	}
 	p := c.Params
-	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteSession(tokenHash(p.Token)) }); err != nil {
+	var ended []string
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		sess, err := r.Session(tokenHash(p.Token))
+		if err != nil {
+			if fault.KindOf(err) == fault.NotFound {
+				return nil
+			}
+			return err
+		}
+		ended = append(ended, sess.ID)
+		return r.DeleteSession(tokenHash(p.Token))
+	}); err != nil {
 		return nil, err
 	}
+	m.notifySessionsEnded(port.Detached(c.Ctx), ended)
 	return api.OpResult{Text: api.Result("result.identity.signed_out")}, nil
 }
 
@@ -506,8 +546,9 @@ func (m *Module) passwd(c module.TypedCall[api.PasswdParams]) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var ended []string
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		a, err := r.Account(p.Account)
+		a, err := requireAccount(r, p.Account)
 		if err != nil {
 			return err
 		}
@@ -515,10 +556,18 @@ func (m *Module) passwd(c module.TypedCall[api.PasswdParams]) (any, error) {
 		if err := r.PutAccount(a); err != nil {
 			return err
 		}
+		ss, err := r.ListSessions(p.Account)
+		if err != nil {
+			return err
+		}
+		for _, s := range ss {
+			ended = append(ended, s.ID)
+		}
 		_, err = r.DeleteSessionsOf(p.Account)
 		return err
 	}); err != nil {
 		return nil, err
 	}
+	m.notifySessionsEnded(port.Detached(c.Ctx), ended)
 	return api.OpResult{Text: api.Result("result.identity.password_set", "account", p.Account)}, nil
 }

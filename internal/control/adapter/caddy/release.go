@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
@@ -172,12 +173,12 @@ func (p ProgramInstaller) fetch(ctx context.Context) ([]byte, string, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, u.String(), fmt.Errorf("download the gateway program: %s answered %s", u, res.Status)
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxArchive+1))
+	b, err := bounded.ReadAll(res.Body, maxArchive)
+	if errors.Is(err, bounded.ErrLimitExceeded) {
+		return nil, u.String(), fmt.Errorf("download the gateway program: %s is larger than %d bytes", u, maxArchive)
+	}
 	if err != nil {
 		return nil, u.String(), fmt.Errorf("download the gateway program: %w", err)
-	}
-	if len(b) > maxArchive {
-		return nil, u.String(), fmt.Errorf("download the gateway program: %s is larger than %d bytes", u, maxArchive)
 	}
 	return b, u.String(), nil
 }
@@ -208,7 +209,7 @@ func extract(archive []byte) ([]byte, error) {
 		if h.Size > maxProgram {
 			return nil, fmt.Errorf("the program in the archive is larger than %d bytes", maxProgram)
 		}
-		return io.ReadAll(io.LimitReader(tr, maxProgram))
+		return bounded.ReadAll(tr, maxProgram)
 	}
 }
 

@@ -167,6 +167,11 @@ func (s *MemBlobStore) AbortUpload(_ context.Context, u port.IncompleteUpload) e
 	return nil
 }
 
+// Capabilities implements port.BlobStore.
+func (s *MemBlobStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: true}
+}
+
 // Probe implements port.BlobStore.
 func (s *MemBlobStore) Probe(_ context.Context) (port.ProbeReport, error) {
 	if s.ProbeErr != nil {

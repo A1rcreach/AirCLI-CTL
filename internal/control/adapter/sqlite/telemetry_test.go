@@ -12,6 +12,7 @@ func f64p(v float64) *float64 { return &v }
 func u64p(v uint64) *uint64   { return &v }
 
 func TestTelemetryDualRollupNullVsZeroWeightedAndPrune(t *testing.T) {
+	t.Parallel()
 	db, err := Open(":memory:", "mk-1")
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +103,7 @@ func TestTelemetryDualRollupNullVsZeroWeightedAndPrune(t *testing.T) {
 }
 
 func TestTrafficMonthlyRebootWrapAndRekey(t *testing.T) {
+	t.Parallel()
 	db, err := Open(":memory:", "mk-1")
 	if err != nil {
 		t.Fatal(err)

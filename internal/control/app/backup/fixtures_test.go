@@ -120,6 +120,10 @@ func (s *memBlobStore) ListIncompleteUploads(_ context.Context, _ string) ([]por
 
 func (s *memBlobStore) AbortUpload(_ context.Context, _ port.IncompleteUpload) error { return nil }
 
+func (s *memBlobStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: true}
+}
+
 func (s *memBlobStore) Probe(_ context.Context) (port.ProbeReport, error) {
 	return port.ProbeReport{Reachable: true, ConditionalCreateSupported: true}, nil
 }
@@ -266,6 +270,10 @@ func (s *slowDeleteBlobStore) AbortUpload(_ context.Context, _ port.IncompleteUp
 	return nil
 }
 
+func (s *slowDeleteBlobStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: true}
+}
+
 func (s *slowDeleteBlobStore) Probe(_ context.Context) (port.ProbeReport, error) {
 	return port.ProbeReport{Reachable: true}, nil
 }
@@ -287,6 +295,10 @@ type failingProbeBlobStore struct {
 
 func (f *failingProbeBlobStore) Open(_ context.Context, _ dbackup.Target, _ []byte) (port.BlobStore, error) {
 	return f, nil
+}
+
+func (f *failingProbeBlobStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: true}
 }
 
 func (f *failingProbeBlobStore) Probe(_ context.Context) (port.ProbeReport, error) {
@@ -405,6 +417,10 @@ func (d *dirBlobStore) ListIncompleteUploads(_ context.Context, prefix string) (
 
 func (d *dirBlobStore) AbortUpload(ctx context.Context, u port.IncompleteUpload) error {
 	return d.Delete(ctx, u.Key)
+}
+
+func (d *dirBlobStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: true}
 }
 
 func (d *dirBlobStore) Probe(_ context.Context) (port.ProbeReport, error) {
@@ -673,6 +689,10 @@ func (s *richBlobStore) AbortUpload(_ context.Context, u port.IncompleteUpload) 
 	defer s.mu.Unlock()
 	s.aborted = append(s.aborted, u)
 	return nil
+}
+
+func (s *richBlobStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: true}
 }
 
 func (s *richBlobStore) Probe(_ context.Context) (port.ProbeReport, error) {

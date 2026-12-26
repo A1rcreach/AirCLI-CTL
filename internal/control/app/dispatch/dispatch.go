@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/hostcap"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -72,6 +73,9 @@ type Dispatcher struct {
 	Daemon   Daemon
 	Services Services
 	Node     NodeForwarder
+	// HostCaps supplies the live host-capability snapshot on this execution node
+	// for operations declaring OpDef.HostCap.
+	HostCaps module.HostCapabilitySource
 	// DropPlan deletes a stored reconcile plan after a failed request or
 	// authorization change that withdrew plan issuance.
 	DropPlan func(id string)
@@ -96,14 +100,14 @@ func actingControl(c module.Caller, dec module.Decision, resourceRev int64) *api
 
 // rule is how the web treats op: its confirmation tier (the definition's
 // for the control service's operations, the operation table's for the
-// host agent's) and whether the read-only mode refuses it (a write; for a
-// daemon operation, one with a confirmation tier).
+// host agent's) and whether the read-only mode refuses it (a write, from
+// the authoritative module definition or api.Spec.Effect).
 func (d *Dispatcher) rule(op api.Op) (api.Confirm, bool) {
 	if def, ok := d.Ops[op]; ok {
 		return def.Confirm, def.Effect == module.Write
 	}
-	c := api.Ops[op].Confirm
-	return c, c != api.ConfirmNone
+	spec := api.Ops[op]
+	return spec.Confirm, spec.Effect == api.EffectWrite
 }
 
 // Rule returns the web confirmation tier and whether op is a write.
@@ -301,6 +305,15 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			d.runRemoteSession(ctx, caller, requestID, req, meta, snap, grant, intent, send)
 			return
 		}
+		if api.Ops[req.Op].Stream && def.StreamFilter != nil {
+			err := fault.User(fault.Denied, "err.detail.dispatch.s_s", map[string]string{
+				"op":     fmt.Sprint(req.Op),
+				"detail": "forwarded streaming operation with per-item filter is not supported",
+			}, "%s: forwarded streaming operation with per-item filter is not supported", req.Op)
+			_ = d.result(ctx, intent, "", "", 0, err)
+			send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
+			return
+		}
 		var revoked error
 		initialFields := grant.Decision.Fields
 		acting := actingControl(caller, grant.Decision, grant.Resource.Revision)
@@ -337,9 +350,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		if err == nil && last.OK && req.Op == api.OpReconcilePlan {
 			spokePlanID = planIDOf(last.Result)
 		}
-		// A stream's terminal response ends the stream; its frames were each
-		// authorized as they were emitted, so it is not a list result.
-		if err == nil && local && def.Items != nil && last.OK && !api.Ops[req.Op].Stream {
+		if err == nil && local && def.ListFilter != nil && last.OK {
 			filtered, ferr := d.filterRemoteList(ctx, caller, req, def, meta, params, last.Result, snap, scopeRes, grant)
 			if ferr != nil {
 				err = ferr
@@ -423,7 +434,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		if err := guard.Recheck(); err != nil {
 			return err
 		}
-		if def.Items != nil && def.Items.ItemName != nil {
+		if def.StreamFilter != nil {
 			keep, err := d.allowStreamItem(ctx, caller, req.NodeID, guard.snap, def, res)
 			if err != nil {
 				return err
@@ -455,7 +466,11 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			return api.ReadSessionInput(raw)
 		}
 	}
-	res, err := d.safe(def.Handler, call)
+	var res any
+	var err error
+	if err = d.checkHostCap(def, call); err == nil {
+		res, err = d.safe(def.Handler, call)
+	}
 	detail := ""
 	if a, ok := res.(module.Audited); ok {
 		res, detail = a.Result, a.Detail
@@ -467,11 +482,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	if err == nil {
 		err = api.Ops[req.Op].Conforms(req.Op, res)
 	}
-	// A stream delivers its data through Emit, where every frame is
-	// authorized (streamGuard, allowStreamItem). What the handler returns
-	// when the stream ends (client gone, ctx cancelled, source closed) is
-	// only the terminal response, never a list result to post-filter.
-	if err == nil && !api.Ops[req.Op].Stream {
+	if err == nil && def.ListFilter != nil {
 		res, err = d.filterList(ctx, caller, req.NodeID, def, meta, params, res, snap, scopeRes, grant)
 	}
 	if localPlanID != "" && (err != nil || planIDOfValue(res) == "") && d.DropPlan != nil {
@@ -499,6 +510,29 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		}
 	}
 	send(last)
+}
+
+// checkHostCap enforces an operation's declarative OpDef.HostCap gate against
+// the live host-capability probe on this execution node.
+func (d *Dispatcher) checkHostCap(def module.OpDef, call *module.Call) error {
+	if def.HostCap == nil {
+		return nil
+	}
+	kind, err := def.HostCap(call.Ctx, call)
+	if err != nil {
+		return err
+	}
+	if kind == "" {
+		return nil
+	}
+	if d.HostCaps == nil {
+		return fault.New(fault.Internal, "host capabilities source is not wired")
+	}
+	snap, err := d.HostCaps.HostCapabilities(call.Ctx)
+	if err != nil {
+		return err
+	}
+	return hostcap.DefaultCatalog().RequireReady(snap, kind)
 }
 
 func (d *Dispatcher) safe(h module.Handler, c *module.Call) (res any, err error) {

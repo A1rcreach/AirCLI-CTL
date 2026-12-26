@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -37,11 +38,11 @@ func (e *PlanEscalator) checkTarget(nodeID string) error {
 	return nil
 }
 
-func (e *PlanEscalator) applySudoers(ctx context.Context, action, nodeID, hostUser string, present bool) error {
+func (e *PlanEscalator) applySudoers(ctx context.Context, action, nodeID, hostUser string, present bool, expiresAt int64) error {
 	if err := e.checkTarget(nodeID); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(api.HostSudoers{Present: present, Slot: "jit"})
+	payload, err := json.Marshal(api.HostSudoers{Present: present, Slot: "jit", ExpiresAt: expiresAt})
 	if err != nil {
 		return err
 	}
@@ -72,12 +73,16 @@ func (e *PlanEscalator) applySudoers(ctx context.Context, action, nodeID, hostUs
 	return nil
 }
 
-// GrantSudo writes the managed sudoers drop-in for hostUser via plan.apply.
-func (e *PlanEscalator) GrantSudo(ctx context.Context, nodeID, hostUser string, _ int) error {
-	return e.applySudoers(ctx, "grant", nodeID, hostUser, true)
+// GrantSudo writes the managed sudoers drop-in for hostUser via plan.apply with
+// an explicit expiry deadline embedded in the drop-in metadata.
+func (e *PlanEscalator) GrantSudo(ctx context.Context, nodeID, hostUser string, expiresAt time.Time) error {
+	if expiresAt.IsZero() || expiresAt.Unix() <= 0 {
+		return fault.User(fault.Invalid, "err.detail.access.jit_ttl_between_seconds", nil, "jit grant requires explicit expires_at")
+	}
+	return e.applySudoers(ctx, "grant", nodeID, hostUser, true, expiresAt.Unix())
 }
 
 // RevokeSudo removes the managed sudoers drop-in for hostUser via plan.apply.
 func (e *PlanEscalator) RevokeSudo(ctx context.Context, nodeID, hostUser string) error {
-	return e.applySudoers(ctx, "revoke", nodeID, hostUser, false)
+	return e.applySudoers(ctx, "revoke", nodeID, hostUser, false, 0)
 }

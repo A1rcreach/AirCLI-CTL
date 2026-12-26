@@ -74,14 +74,14 @@ func TestDockerComposeProject(t *testing.T) {
 	// registered: the file is recorded, never written; no group action
 	var imp api.ComposeImportResult
 	w.Must("alice", api.OpServiceComposeImport, api.ComposeImportParams{Name: "shop", Note: "as found"}, &imp)
-	if len(imp.Recorded) != 1 || imp.Recorded[0].Version != 1 || imp.Recorded[0].Path != file || imp.Recorded[0].Source != "import" {
+	if len(imp.Recorded) != 1 || imp.Recorded[0].Revision != 1 || imp.Recorded[0].Path != file || imp.Recorded[0].Source != "import" {
 		t.Fatalf("import: %+v", imp)
 	}
 	w.Must("alice", api.OpServiceComposeImport, api.ComposeImportParams{Name: "shop"}, &imp)
 	if len(imp.Recorded) != 0 || !slices.Equal(imp.Unchanged, []string{file}) {
 		t.Fatalf("second import: %+v", imp)
 	}
-	set := api.ComposeSetParams{Name: "shop", Path: file, Text: composeText + "  cache:\n    image: redis:7\n", ExpectVersion: 1, Note: "cache"}
+	set := api.ComposeSetParams{Name: "shop", Path: file, Text: composeText + "  cache:\n    image: redis:7\n", ExpectRevision: 1, Note: "cache"}
 	if err := w.As("alice", api.OpServiceComposeSet, set, nil); world.Code(err) != api.CodeConflict {
 		t.Fatalf("set on a registered project: %v", err)
 	}
@@ -89,17 +89,17 @@ func TestDockerComposeProject(t *testing.T) {
 		t.Fatalf("stop of a registered project: %v", err)
 	}
 	// reading the text needs service operations
-	var hist api.ComposeHistoryResult
-	w.Must("alice", api.OpServiceComposeHistory, api.NameParams{Name: "shop"}, &hist)
+	var hist api.ConfigHistoryResult
+	w.Must("alice", api.OpServiceComposeHistory, api.ServiceConfigHistoryParams{Name: "shop"}, &hist)
 	if len(hist.Versions) != 1 || hist.Versions[0].Size != len(composeText) || hist.Versions[0].Author != "alice" {
 		t.Fatalf("history: %+v", hist)
 	}
-	if err := w.As("bob", api.OpServiceComposeShow, api.ComposeShowParams{Name: "shop"}, nil); world.Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpServiceComposeShow, api.ServiceConfigShowParams{Name: "shop"}, nil); world.Code(err) != api.CodeDenied {
 		t.Fatalf("bob reads the text: %v", err)
 	}
 	// a lone container is not a compose project
 	adoptContainer(t, w, "web")
-	if err := w.As("alice", api.OpServiceComposeHistory, api.NameParams{Name: "web"}, nil); world.Code(err) != api.CodeUnsupported {
+	if err := w.As("alice", api.OpServiceComposeHistory, api.ServiceConfigHistoryParams{Name: "web"}, nil); world.Code(err) != api.CodeUnsupported {
 		t.Fatalf("history of a container: %v", err)
 	}
 
@@ -126,12 +126,12 @@ func TestDockerComposeProject(t *testing.T) {
 	if len(logs.Lines) != 2 || logs.Lines[0].Text != "shop-db-1 | db ready" || logs.Lines[1].Text != "shop-api-1 | api ready" || logs.Cursor == "" {
 		t.Fatalf("logs: %+v", logs)
 	}
-	set.ExpectVersion = 0
+	set.ExpectRevision = 0
 	if err := w.As("alice", api.OpServiceComposeSet, set, nil); world.Code(err) != api.CodeConflict {
 		t.Fatalf("set on a stale version: %v", err)
 	}
-	set.ExpectVersion = 1
-	if err := w.As("alice", api.OpServiceComposeSet, api.ComposeSetParams{Name: "shop", Path: "/etc/passwd", Text: "x", ExpectVersion: 0}, nil); world.Code(err) != api.CodeInvalid {
+	set.ExpectRevision = 1
+	if err := w.As("alice", api.OpServiceComposeSet, api.ComposeSetParams{Name: "shop", Path: "/etc/passwd", Text: "x", ExpectRevision: 0}, nil); world.Code(err) != api.CodeInvalid {
 		t.Fatalf("set of a file outside the project: %v", err)
 	}
 	if err := w.As("bob", api.OpServiceComposeSet, set, nil); world.Code(err) != api.CodeDenied {
@@ -143,24 +143,24 @@ func TestDockerComposeProject(t *testing.T) {
 	} else if st.Mode&0o777 != 0o640 {
 		t.Fatalf("mode: %o", st.Mode)
 	}
-	w.Must("alice", api.OpServiceComposeHistory, api.NameParams{Name: "shop"}, &hist)
-	if len(hist.Versions) != 2 || hist.Versions[0].Version != 2 || hist.Versions[0].Source != "set" || hist.Versions[0].Note != "cache" {
+	w.Must("alice", api.OpServiceComposeHistory, api.ServiceConfigHistoryParams{Name: "shop"}, &hist)
+	if len(hist.Versions) != 2 || hist.Versions[0].Revision != 2 || hist.Versions[0].Source != "set" || hist.Versions[0].Note != "cache" {
 		t.Fatalf("history: %+v", hist)
 	}
-	var v api.ComposeVersionResult
-	w.Must("alice", api.OpServiceComposeShow, api.ComposeShowParams{Name: "shop", Version: 1}, &v)
+	var v api.ConfigVersionResult
+	w.Must("alice", api.OpServiceComposeShow, api.ServiceConfigShowParams{Name: "shop", Revision: 1}, &v)
 	if v.Text != composeText || v.Source != "import" {
 		t.Fatalf("version 1: %+v", v)
 	}
-	w.Must("alice", api.OpServiceComposeShow, api.ComposeShowParams{Name: "shop"}, &v)
-	if v.Version != 2 || v.Text != set.Text {
+	w.Must("alice", api.OpServiceComposeShow, api.ServiceConfigShowParams{Name: "shop"}, &v)
+	if v.Revision != 2 || v.Text != set.Text {
 		t.Fatalf("newest: %+v", v)
 	}
-	if err := w.As("alice", api.OpServiceComposeShow, api.ComposeShowParams{Name: "shop", Version: 9}, nil); world.Code(err) != api.CodeNotFound {
+	if err := w.As("alice", api.OpServiceComposeShow, api.ServiceConfigShowParams{Name: "shop", Revision: 9}, nil); world.Code(err) != api.CodeNotFound {
 		t.Fatalf("version 9: %v", err)
 	}
 	// the same text again records nothing
-	set.ExpectVersion = 2
+	set.ExpectRevision = 2
 	if err := w.As("alice", api.OpServiceComposeSet, set, nil); world.Code(err) != api.CodeConflict {
 		t.Fatalf("same text: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestDockerComposeProject(t *testing.T) {
 	// the versions go with the service
 	w.Must("alice", api.OpServiceDelete, api.NameParams{Name: "shop"}, nil)
 	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "shop", Ref: ref}, nil)
-	w.Must("alice", api.OpServiceComposeHistory, api.NameParams{Name: "shop"}, &hist)
+	w.Must("alice", api.OpServiceComposeHistory, api.ServiceConfigHistoryParams{Name: "shop"}, &hist)
 	if len(hist.Versions) != 0 {
 		t.Fatalf("history after delete: %+v", hist)
 	}
@@ -220,7 +220,7 @@ func TestDockerComposePodman(t *testing.T) {
 	w.Must("alice", api.OpServiceRestart, api.NameParams{Name: "shop"}, nil)
 	var imp api.ComposeImportResult
 	w.Must("alice", api.OpServiceComposeImport, api.ComposeImportParams{Name: "shop"}, &imp)
-	if err := w.As("alice", api.OpServiceComposeSet, api.ComposeSetParams{Name: "shop", Path: file, Text: "services: {}\n", ExpectVersion: 1}, nil); world.Code(err) != api.CodeUnsupported {
+	if err := w.As("alice", api.OpServiceComposeSet, api.ComposeSetParams{Name: "shop", Path: file, Text: "services: {}\n", ExpectRevision: 1}, nil); world.Code(err) != api.CodeUnsupported {
 		t.Fatalf("set on podman: %v", err)
 	}
 	if err := w.As("alice", "service.ext.docker.compose.rebuild", api.ExtServiceParams{Name: "shop"}, nil); world.Code(err) != api.CodeUnsupported {

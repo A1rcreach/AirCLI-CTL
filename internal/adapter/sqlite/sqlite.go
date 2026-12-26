@@ -63,7 +63,16 @@ CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT N
   digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL);
 CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
-  subject TEXT NOT NULL, data TEXT NOT NULL);`
+  subject TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE task_outcomes(task_id TEXT PRIMARY KEY, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL);
+CREATE TABLE outbox(id TEXT PRIMARY KEY, topic TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','leased','sent','dead')),
+  attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 10,
+  next_attempt_at INTEGER NOT NULL DEFAULT 0, lease_token TEXT NOT NULL DEFAULT '',
+  lease_until INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX outbox_due ON outbox(state, next_attempt_at, lease_until, created_at);`
 
 // DB is the SQLite store.
 type DB struct {
@@ -186,8 +195,15 @@ func (t *txn) GetOp(id string) (port.Operation, error) {
 	return scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE id=?`, id))
 }
 
-func (t *txn) OpByKey(key string) (port.Operation, error) {
-	return scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE idem_key=? AND idem_key<>''`, key))
+func (t *txn) OpByKey(key string) (port.Operation, bool, error) {
+	op, err := scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE idem_key=? AND idem_key<>''`, key))
+	if errors.Is(err, fault.NotFound) {
+		return port.Operation{}, false, nil
+	}
+	if err != nil {
+		return port.Operation{}, false, err
+	}
+	return op, true, nil
 }
 
 func (t *txn) UnfinishedOps() ([]port.Operation, error) {

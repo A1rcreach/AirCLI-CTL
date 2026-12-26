@@ -340,7 +340,7 @@ func testPlanOpDef(handler module.Handler) module.OpDef {
 			return r, nil
 		},
 		Handler: handler,
-		Items: module.FieldItems(
+		ListFilter: module.FieldItems(
 			api.OpServiceShow, module.Service,
 			func(r api.PlanResult) []api.ServicePlan { return r.Services },
 			func(r api.PlanResult, kept []api.ServicePlan) api.PlanResult {
@@ -364,7 +364,7 @@ func testStatusOpDef() module.OpDef {
 			return r, nil
 		},
 		Handler: func(*module.Call) (any, error) { return api.ReconcileStatusResult{Services: []api.DriftStatus{}}, nil },
-		Items: module.FieldItems(
+		ListFilter: module.FieldItems(
 			api.OpServiceShow, module.Service,
 			func(r api.ReconcileStatusResult) []api.DriftStatus { return r.Services },
 			func(r api.ReconcileStatusResult, kept []api.DriftStatus) api.ReconcileStatusResult {

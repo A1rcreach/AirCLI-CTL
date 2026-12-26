@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -179,7 +180,7 @@ func TestNotifySpokeModeSkipsLocalRoutingAndDeliveries(t *testing.T) {
 
 	// Configure a local channel + route on the Spoke DB and enable IsSpokeMode.
 	chRes, err := callNotify(t, h.spokeMod, api.OpNotifyChannelCreate, &api.NotifyChannelCreateParams{
-		Name: "local-ch", Kind: "webhook", URL: "https://hooks.example.com/local",
+		Name: "local-ch", Kind: "webhook", Config: json.RawMessage(`{"url":"https://hooks.example.com/local"}`),
 	})
 	if err != nil {
 		t.Fatal(err)

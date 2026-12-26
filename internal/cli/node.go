@@ -328,7 +328,10 @@ func (e *env) nodeCmd() *cobra.Command {
 				return err
 			}
 			defer c.Close()
-			return c.StreamAs(env, api.OpNodeTelemetryStream, api.NodeTelemetryStreamParams{NodeID: nodeID}, func(raw json.RawMessage, _ bool) error {
+			return c.StreamAs(env, api.OpNodeTelemetryStream, api.NodeTelemetryStreamParams{NodeID: nodeID}, func(raw json.RawMessage, more bool) error {
+				if !more {
+					return nil
+				}
 				if e.json {
 					_, err := fmt.Fprintf(e.out, "%s\n", raw)
 					return err

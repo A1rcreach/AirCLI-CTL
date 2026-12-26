@@ -24,6 +24,7 @@ var writeInputs = map[string][]string{
 	"cert channel revoke":       {"--serial", "ab", "--reason", "x"}, "cert remote-cli revoke": {"--reason", "x"},
 	"sshkey add": {"--key", "ssh-ed25519 AAAA x"}, "sshkey rotate": {"--key", "ssh-ed25519 AAAA x"}, "notify read": {"1"}, "notify unread": {"1"},
 	"service register":            {"--unit", "x.service"},
+	"gateway rollback":            {"--target-revision", "1"},
 	"service compose set":         {"--file", "/dev/null", "--path", "/srv/shop/compose.yaml"},
 	"service adopt":               {"--container", "x"},
 	"service backup":              {"--policy", "p1"},
@@ -56,6 +57,7 @@ var fileInputs = map[string]bool{"cert import": true, "access role edit": true, 
 // connects (no daemon or remote listener is there to answer). No command
 // asks to type the operation's name.
 func TestEveryWriteOpPromptsYN(t *testing.T) {
+	t.Parallel()
 	app, err := ctlwiring.Build(ctlwiring.Deps{LoginDecoy: "test"})
 	if err != nil {
 		t.Fatal(err)

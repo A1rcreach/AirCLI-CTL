@@ -59,7 +59,6 @@ func (m *Module) join(c module.TypedCall[api.NodeJoinParams]) (any, error) {
 		n := dn.Node{
 			ID: nodeID, Name: p.Name, Labels: p.Labels, Status: dn.StatusJoining,
 			CertFP: certFP, PublicKey: p.PublicKey, JoinedAt: now,
-			Capabilities: []string{},
 		}
 		if err := r.NodePut(n); err != nil {
 			return err

@@ -7,9 +7,12 @@ package spitest
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -85,6 +88,76 @@ func Files(t *testing.T, f spi.Files, root string, o Owner) {
 	must(t, "Symlink", f.Symlink("/nowhere/target", link))
 	if _, _, err := f.ReadFile(path.Join(dir, "missing"), 1<<10); err == nil {
 		t.Fatal("ReadFile of a missing file succeeded")
+	}
+	// Concurrent CreateExcl atomicity: exactly one goroutine wins, all others get fs.ErrExist.
+	{
+		const workers = 16
+		racePath := path.Join(dir, "excl-race")
+		start := make(chan struct{})
+		var won, existed atomic.Int32
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				err := f.CreateExcl(racePath, []byte("winner"), 0o600, o.UID, o.GID)
+				switch {
+				case err == nil:
+					won.Add(1)
+				case errors.Is(err, fs.ErrExist):
+					existed.Add(1)
+				default:
+					t.Errorf("CreateExcl unexpected error: %v", err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		if won.Load() != 1 || existed.Load() != workers-1 {
+			t.Fatalf("concurrent CreateExcl: won=%d existed=%d, want 1 and %d", won.Load(), existed.Load(), workers-1)
+		}
+		must(t, "Remove excl-race", f.Remove(racePath))
+	}
+	// Concurrent OpenCreate atomicity: exactly one goroutine wins, all others get fs.ErrExist.
+	{
+		const workers = 16
+		racePath := path.Join(dir, "opencreate-race")
+		start := make(chan struct{})
+		var won, existed atomic.Int32
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				wc, err := f.OpenCreate(racePath, 0o600, o.UID, o.GID)
+				switch {
+				case err == nil:
+					won.Add(1)
+					if _, werr := wc.Write([]byte("ok")); werr != nil {
+						t.Errorf("OpenCreate Write: %v", werr)
+					}
+					if cerr := wc.Close(); cerr != nil {
+						t.Errorf("OpenCreate Close: %v", cerr)
+					}
+				case errors.Is(err, fs.ErrExist):
+					existed.Add(1)
+				default:
+					t.Errorf("OpenCreate unexpected error: %v", err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		if won.Load() != 1 || existed.Load() != workers-1 {
+			t.Fatalf("concurrent OpenCreate: won=%d existed=%d, want 1 and %d", won.Load(), existed.Load(), workers-1)
+		}
+		got, _, rerr := f.ReadFile(racePath, 1<<10)
+		if rerr != nil || string(got) != "ok" {
+			t.Fatalf("ReadFile after OpenCreate = (%q, %v), want (%q, nil)", got, rerr, "ok")
+		}
+		must(t, "Remove opencreate-race", f.Remove(racePath))
 	}
 	must(t, "Remove", f.Remove(moved))
 	must(t, "Remove link", f.Remove(link))

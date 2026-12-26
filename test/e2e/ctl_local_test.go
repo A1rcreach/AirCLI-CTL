@@ -125,7 +125,9 @@ type allowUIDRepo struct{}
 func (r allowUIDRepo) Read(_ context.Context, fn func(authz.Repo) error) error  { return fn(r) }
 func (r allowUIDRepo) Write(_ context.Context, fn func(authz.Repo) error) error { return fn(r) }
 func (allowUIDRepo) AuthzRevision() (int64, error)                              { return 1, nil }
-func (allowUIDRepo) Account(u string) (port.Account, error)                     { return port.Account{User: u}, nil }
+func (allowUIDRepo) Account(u string) (port.Account, bool, error) {
+	return port.Account{User: u}, true, nil
+}
 func (allowUIDRepo) GrantsOf(u string) ([]port.AccessGrant, error) {
 	return []port.AccessGrant{{ID: "g-admin", Account: u, Source: port.GrantRole, Role: port.RoleAdmin}}, nil
 }

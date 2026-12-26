@@ -320,6 +320,18 @@ func (d *Dir) Remove(name string) error {
 	return nil
 }
 
+// RemoveSync unlinks a file entry (missing is not an error) and fsyncs the
+// parent directory so the deletion is durable across power loss.
+func (d *Dir) RemoveSync(name string) error {
+	if err := d.Remove(name); err != nil {
+		return err
+	}
+	if err := unix.Fsync(d.fd); err != nil {
+		return wrap(d.path, err)
+	}
+	return nil
+}
+
 // RemoveDir removes an empty child directory (missing is not an error).
 func (d *Dir) RemoveDir(name string) error {
 	if err := checkName(name); err != nil {
@@ -431,6 +443,20 @@ func RemoveAt(abs string) error {
 	}
 	defer d.Close()
 	return d.Remove(name)
+}
+
+// RemoveAtSync unlinks an absolute path (missing is fine) and fsyncs its
+// parent directory so the deletion survives a crash.
+func RemoveAtSync(abs string) error {
+	d, name, err := OpenParent(abs)
+	if err != nil {
+		if IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	defer d.Close()
+	return d.RemoveSync(name)
 }
 
 // Exists reports whether abs exists (without following a final symlink).

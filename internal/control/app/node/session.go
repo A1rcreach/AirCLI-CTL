@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/lease"
 )
 
 // SessionCall runs a node-session op after mTLS has authenticated nodeID.
@@ -25,6 +26,8 @@ func (m *Module) SessionCall(ctx context.Context, nodeID string, op api.Op, para
 		return callSession(ctx, params, func(p *api.NodeHeartbeatParams) { p.NodeID = nodeID }, m.heartbeat)
 	case api.OpNodeInventoryReport:
 		return callSession(ctx, params, func(p *api.NodeInventoryReportParams) { p.NodeID = nodeID }, m.inventoryReport)
+	case api.OpNodeHostCapabilitiesReport:
+		return callSession(ctx, params, func(p *api.NodeHostCapabilitiesReportParams) { p.NodeID = nodeID }, m.hostCapabilitiesReport)
 	case api.OpNodeDesiredGet:
 		return callSession(ctx, params, func(p *api.NodeDesiredGetParams) { p.NodeID = nodeID }, m.desiredGet)
 	case api.OpNodeDesiredAck:
@@ -78,12 +81,8 @@ func (m *Module) heartbeat(c module.TypedCall[api.NodeHeartbeatParams]) (any, er
 		if n.Status == dn.StatusRevoked {
 			return fault.User(fault.Denied, "err.detail.node.revoked", nil, "node revoked")
 		}
-		if len(p.Capabilities) > dn.MaxCapabilities {
-			return fault.User(fault.Invalid, "err.detail.node.too_many_capabilities", nil, "too many capabilities")
-		}
 		dn.HeartbeatAdvance(&n, now, st.OfflineSec)
 		n.AppliedGen = p.AppliedGen
-		n.Capabilities = append([]string(nil), p.Capabilities...)
 		pending = n.PendingGen
 		if err := r.NodePut(n); err != nil {
 			return err
@@ -133,6 +132,8 @@ func (m *Module) heartbeat(c module.TypedCall[api.NodeHeartbeatParams]) (any, er
 
 func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeWorkItem, error) {
 	var out []api.NodeWorkItem
+	nowTime := m.nowTime()
+	wl := m.WorkLeases()
 	syncs, err := r.SyncList()
 	if err != nil {
 		return nil, err
@@ -146,8 +147,12 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 			src = st.NodeID
 		}
 		if j.PayloadJSON == "" && src == nodeID {
+			l, err := wl.IssueOrRefresh(nodeID, j.ID, dn.WorkSyncExtract, nowTime, m.newLeaseID)
+			if err != nil {
+				return nil, err
+			}
 			meta, _ := json.Marshal(dn.SyncMeta{SourceNodeID: j.SourceNodeID, Targets: j.Targets, Objects: j.Objects, Conflict: j.Conflict})
-			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "extract", ""), Kind: string(dn.WorkSyncExtract), JobID: j.ID, MetaJSON: string(meta)})
+			out = append(out, api.NodeWorkItem{ID: l.LeaseID, Kind: string(dn.WorkSyncExtract), JobID: j.ID, MetaJSON: string(meta)})
 			continue
 		}
 		if j.PayloadJSON == "" {
@@ -157,8 +162,12 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 			if tr.NodeID != nodeID || tr.Phase == dn.TargetApplied || tr.Phase == dn.TargetFailed {
 				continue
 			}
+			l, err := wl.IssueOrRefresh(nodeID, j.ID, dn.WorkSyncApply, nowTime, m.newLeaseID)
+			if err != nil {
+				return nil, err
+			}
 			meta, _ := json.Marshal(dn.SyncMeta{SourceNodeID: j.SourceNodeID, Targets: j.Targets, Objects: j.Objects, Conflict: j.Conflict})
-			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "apply", nodeID), Kind: string(dn.WorkSyncApply), JobID: j.ID, PayloadJSON: j.PayloadJSON, MetaJSON: string(meta)})
+			out = append(out, api.NodeWorkItem{ID: l.LeaseID, Kind: string(dn.WorkSyncApply), JobID: j.ID, PayloadJSON: j.PayloadJSON, MetaJSON: string(meta)})
 		}
 	}
 	restores, err := r.RestoreList()
@@ -180,8 +189,12 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 		if !need {
 			continue
 		}
+		l, err := wl.IssueOrRefresh(nodeID, j.ID, dn.WorkRestoreAbort, nowTime, m.newLeaseID)
+		if err != nil {
+			return nil, err
+		}
 		meta, _ := json.Marshal(dn.RestoreMeta{JobID: j.ID, ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: j.Remaps})
-		out = append(out, api.NodeWorkItem{ID: workID(j.ID, "abort", nodeID), Kind: string(dn.WorkRestoreAbort), JobID: j.ID, MetaJSON: string(meta)})
+		out = append(out, api.NodeWorkItem{ID: l.LeaseID, Kind: string(dn.WorkRestoreAbort), JobID: j.ID, MetaJSON: string(meta)})
 	}
 	return out, nil
 }
@@ -194,35 +207,66 @@ func terminal(p dn.JobPhase) bool {
 	return false
 }
 
-func workID(jobID, kind, nodeID string) string {
-	if nodeID == "" {
-		return jobID + ":" + kind
-	}
-	return jobID + ":" + kind + ":" + nodeID
-}
-
-func parseWorkID(id string) (jobID, kind, nodeID string) {
-	parts := strings.Split(id, ":")
-	if len(parts) < 2 {
-		return id, "", ""
-	}
-	jobID = parts[0]
-	kind = parts[1]
-	if len(parts) >= 3 {
-		nodeID = parts[2]
-	}
-	return jobID, kind, nodeID
-}
-
 func (m *Module) workReport(c module.TypedCall[api.NodeWorkReportParams]) (any, error) {
 	p := c.Params
 	now := m.now()
-	jobID, kind, _ := parseWorkID(p.WorkID)
-	if jobID == "" || kind == "" {
+	nowTime := m.nowTime()
+
+	// Spoke-initiated restore confirm (survives hub restarts via durable RestoreJob ownership).
+	if p.WorkID == "" && dn.WorkKind(p.Kind) == dn.WorkRestoreConfirm {
+		if p.JobID == "" {
+			return nil, fault.User(fault.Invalid, "err.detail.node.invalid_work_id", nil, "invalid work_id")
+		}
+		err := m.Store.Write(c.Ctx, func(r Repo) error {
+			if _, err := m.requireHub(r); err != nil {
+				return err
+			}
+			n, ok, err := r.NodeGet(p.NodeID)
+			if err != nil {
+				return err
+			}
+			if !ok || n.Status == dn.StatusRevoked {
+				return fault.User(fault.Denied, "err.detail.node.not_admitted", nil, "node not admitted")
+			}
+			job, ok, err := r.RestoreGet(p.JobID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "restore", "name": fmt.Sprint(p.JobID)}, "restore %s not found", p.JobID)
+			}
+			confirmLease := lease.Lease[WorkScope]{
+				LeaseID:       "confirm:" + job.ID,
+				OwnerIdentity: job.TargetNodeID,
+				State:         lease.StateActive,
+				Scope:         WorkScope{JobID: job.ID, Kind: dn.WorkRestoreConfirm},
+			}
+			if err := confirmLease.VerifyOwner(p.NodeID, nowTime); err != nil {
+				return fault.User(fault.Denied, "err.detail.node.confirm_node_id_restore_target", nil, "confirm node_id is not the restore target")
+			}
+			return m.onRestoreConfirmReport(r, job, p, now)
+		})
+		if err != nil {
+			return nil, err
+		}
+		return api.OpResult{}, nil
+	}
+
+	if p.WorkID == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_work_id", nil, "invalid work_id")
 	}
-	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if _, err := m.requireHub(r); err != nil {
+
+	wl, err := m.WorkLeases().VerifyOwner(p.WorkID, p.NodeID, nowTime)
+	if err != nil {
+		if errors.Is(err, lease.ErrOwnerMismatch) {
+			return nil, fault.User(fault.Denied, "err.detail.node.work_lease_owner_mismatch", nil, "work lease owner mismatch")
+		}
+		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_work_id", nil, "invalid or expired work lease")
+	}
+
+	err = m.Store.Write(c.Ctx, func(r Repo) error {
+		st, err := m.requireHub(r)
+		if err != nil {
 			return err
 		}
 		n, ok, err := r.NodeGet(p.NodeID)
@@ -232,41 +276,33 @@ func (m *Module) workReport(c module.TypedCall[api.NodeWorkReportParams]) (any, 
 		if !ok || n.Status == dn.StatusRevoked {
 			return fault.User(fault.Denied, "err.detail.node.not_admitted", nil, "node not admitted")
 		}
-		switch kind {
-		case "extract":
-			return m.onSyncExtractReport(r, jobID, p, now)
-		case "apply":
-			if job, ok, err := r.SyncGet(jobID); err != nil {
+		switch wl.Scope.Kind {
+		case dn.WorkSyncExtract:
+			return m.onSyncExtractReport(r, st, wl.Scope.JobID, p, now)
+		case dn.WorkSyncApply:
+			if job, ok, err := r.SyncGet(wl.Scope.JobID); err != nil {
 				return err
 			} else if ok {
 				return m.onSyncApplyReport(r, job, p, now)
 			}
-			return fault.User(fault.NotFound, "err.detail.node.job_not_found", map[string]string{"job": fmt.Sprint(jobID)}, "job %s not found", jobID)
-		case "confirm":
-			job, ok, err := r.RestoreGet(jobID)
+			return fault.User(fault.NotFound, "err.detail.node.job_not_found", map[string]string{"job": fmt.Sprint(wl.Scope.JobID)}, "job %s not found", wl.Scope.JobID)
+		case dn.WorkRestoreAbort:
+			job, ok, err := r.RestoreGet(wl.Scope.JobID)
 			if err != nil {
 				return err
 			}
 			if !ok {
-				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "restore", "name": fmt.Sprint(jobID)}, "restore %s not found", jobID)
-			}
-			return m.onRestoreConfirmReport(r, job, p, now)
-		case "abort":
-			job, ok, err := r.RestoreGet(jobID)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "restore", "name": fmt.Sprint(jobID)}, "restore %s not found", jobID)
+				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "restore", "name": fmt.Sprint(wl.Scope.JobID)}, "restore %s not found", wl.Scope.JobID)
 			}
 			return m.onRestoreAbortReport(r, job, p, now)
 		default:
-			return fault.User(fault.Invalid, "err.detail.node.unknown_work_kind", map[string]string{"kind": fmt.Sprint(kind)}, "unknown work kind %s", kind)
+			return fault.User(fault.Invalid, "err.detail.node.unknown_work_kind", map[string]string{"kind": fmt.Sprint(wl.Scope.Kind)}, "unknown work kind %s", wl.Scope.Kind)
 		}
 	})
 	if err != nil {
 		return nil, err
 	}
+	m.WorkLeases().Revoke(wl.LeaseID, nowTime)
 	return api.OpResult{}, nil
 }
 

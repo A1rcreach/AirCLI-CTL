@@ -39,3 +39,46 @@ func TestDecode(t *testing.T) {
 		t.Fatalf("malformed should unwrap to SyntaxError: %v", err)
 	}
 }
+
+func TestRecursiveDuplicateKeys(t *testing.T) {
+	type inner struct {
+		A int `json:"a"`
+	}
+	type outer struct {
+		Sub  inner   `json:"sub"`
+		List []inner `json:"list"`
+	}
+
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{"top-level dup", `{"sub":{"a":1},"sub":{"a":2}}`},
+		{"nested object dup", `{"sub":{"a":1,"a":2}}`},
+		{"array element object dup", `{"list":[{"a":1},{"a":2,"a":3}]}`},
+		{"unicode escaped top-level dup", `{"sub":{"a":1},"\u0073ub":{"a":2}}`},
+		{"unicode escaped nested dup", `{"sub":{"a":1,"\u0061":2}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out outer
+			err := Decode([]byte(tc.raw), &out)
+			if err == nil || !Is(err) {
+				t.Fatalf("Decode(%s) expected jsonstrict error, got %v", tc.raw, err)
+			}
+			if _, err := ObjectKeys([]byte(tc.raw)); err == nil || !Is(err) {
+				t.Fatalf("ObjectKeys(%s) expected jsonstrict error, got %v", tc.raw, err)
+			}
+		})
+	}
+
+	// Valid nested object succeeds and returns top-level keys.
+	valid := `{"sub":{"a":1},"list":[{"a":2}]}`
+	keys, err := ObjectKeys([]byte(valid))
+	if err != nil {
+		t.Fatalf("valid ObjectKeys failed: %v", err)
+	}
+	if !keys["sub"] || !keys["list"] || len(keys) != 2 {
+		t.Fatalf("unexpected keys: %+v", keys)
+	}
+}

@@ -31,6 +31,10 @@ type Call struct {
 	Recv func() (api.SessionInput, error)
 	// OpID is set by write handlers so the audit record can reference it.
 	OpID string
+	// HostWrite is the journal capability handle provisioned exclusively by
+	// the dispatcher for Journaled (HostWrite) operations. It is strictly
+	// nil for Read and Local (bookkeeping) operations.
+	HostWrite *HostWriteCap
 }
 
 // Receipt is the result of a handler whose effect must follow its reply:

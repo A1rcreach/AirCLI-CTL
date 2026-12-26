@@ -54,6 +54,9 @@ type Caller struct {
 	// TokenScopes optionally restricts a Scoped API Token (actl_...) to
 	// subsets of operations, nodes, and services, intersected with grants.
 	TokenScopes *TokenScopes
+	// TokenID is the scoped API token id when the request authenticated
+	// with one (empty otherwise). JIT binds HTTP token callers to it.
+	TokenID string
 	// internal is the internal principal (InternalCaller); no entry can
 	// set it: the field is unexported and archtest allows InternalCaller
 	// only in the background code that needs it.
@@ -186,6 +189,22 @@ func NodeOf(ctx context.Context) string {
 	return id
 }
 
+type transportSessionKey struct{}
+
+// WithTransportSession binds ctx to a connection-scoped session id (CLI
+// local/remote sockets, and any other long-lived transport). JIT grants
+// issued on that connection record this id and are revoked when it ends.
+func WithTransportSession(ctx context.Context, sessionID string) context.Context {
+	return context.WithValue(ctx, transportSessionKey{}, sessionID)
+}
+
+// TransportSessionOf is the connection session WithTransportSession gave
+// ctx, or "".
+func TransportSessionOf(ctx context.Context) string {
+	id, _ := ctx.Value(transportSessionKey{}).(string)
+	return id
+}
+
 // HubDecision is Hub's precomputed follow-up authorization carried on
 // Grant into both local execution and Spoke Execute. Handlers consume it;
 // they do not ask the PDP again.
@@ -269,30 +288,61 @@ type OpDef struct {
 	// Fields are the result fields this operation can crop. Empty means
 	// the handler does not crop by field.
 	Fields []string
-	// Items, when set, filters a list result: each item is re-authorized
-	// with the matching read operation's facts.
-	Items *ListItems
+	// ListFilter, when set on a non-streaming op, post-filters a list result:
+	// each item is re-authorized with the matching read operation's facts.
+	ListFilter *ListFilter
+	// StreamFilter, when set on a streaming op, authorizes each emitted frame
+	// before it is sent to the caller.
+	StreamFilter *StreamFilter
+	// HostCap, when non-nil, declares the host capability that must be ready
+	// on the target execution node before Handler runs. Enforced uniformly by
+	// the dispatcher for both local (Hub/standalone) and Spoke execution.
+	HostCap HostCapRequirement
 }
 
-// ListItems declares how a list result is filtered after the handler.
-type ListItems struct {
-	Op       api.Op
-	Kind     string
-	Owner    bool
-	Names    func(any) []string
-	Keep     func(any, func(string) bool) any
-	ItemName func(any) string
-	// LoadFacts optionally batch-loads authoritative policy.Resource facts for
-	// the handler result items using ctx (single read transaction, O(1) DB txns).
-	LoadFacts func(ctx context.Context, res any) ([]ItemFact, error)
+// ItemScopeOf returns the operation's item-level authorization scope and
+// whether either ListFilter or StreamFilter is declared.
+func (d OpDef) ItemScopeOf() (ItemScope, bool) {
+	if d.ListFilter != nil {
+		return d.ListFilter.ItemScope, true
+	}
+	if d.StreamFilter != nil {
+		return d.StreamFilter.ItemScope, true
+	}
+	return ItemScope{}, false
+}
+
+// ItemScope is the authorization target shared by ListFilter and StreamFilter.
+type ItemScope struct {
+	Op    api.Op
+	Kind  string
+	Owner bool
 	// NoOpen disables collection opening and Op rewriting by ItemOp: callers
-	// must hold the list operation itself, and Items only post-filters results.
+	// must hold the parent operation itself, and the filter only filters items.
 	NoOpen bool
 }
 
-// OpensCollection reports whether requests for this list op may open a
-// collection or rewrite a named item check to Items.Op.
-func (l *ListItems) OpensCollection() bool { return l != nil && !l.NoOpen }
+// OpensCollection reports whether requests for an operation with this scope
+// may open a collection or rewrite a named item check to Op.
+func (s ItemScope) OpensCollection() bool { return !s.NoOpen }
+
+// ListFilter declares how a non-streaming list result is post-filtered after
+// the handler returns.
+type ListFilter struct {
+	ItemScope
+	Names func(any) []string
+	Keep  func(any, func(string) bool) any
+	// LoadFacts optionally batch-loads authoritative policy.Resource facts for
+	// the handler result items using ctx (single read transaction, O(1) DB txns).
+	LoadFacts func(ctx context.Context, res any) ([]ItemFact, error)
+}
+
+// StreamFilter declares how each emitted frame of a streaming operation is
+// authorized before it is sent to the caller.
+type StreamFilter struct {
+	ItemScope
+	ItemName func(any) string
+}
 
 // Module is a use-case module.
 type Module interface {

@@ -11,6 +11,7 @@ import (
 // Settings: an account's values with its revision, deleted with the
 // account; policies need a lock or a floor; system values replace.
 func TestSettings(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 	w := func(f func(tx port.Tx) error) {

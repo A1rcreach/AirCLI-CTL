@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -13,11 +14,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -25,9 +28,13 @@ import (
 // SudoersPrefix names airctl-managed drop-ins (/etc/sudoers.d/airctl-NAME).
 const SudoersPrefix = "airctl-"
 
+// maxSudoersDropIn bounds a captured drop-in.
+const maxSudoersDropIn = 1 << 20
+
 // System is the live account database.
 type System struct {
-	Etc string // "/etc" (tests may point elsewhere for reads)
+	Etc       string // "/etc" (tests may point elsewhere for reads)
+	sudoersMu sync.Mutex
 }
 
 var (
@@ -271,9 +278,177 @@ func (s *System) sudoersPath(name string) string {
 	return path.Join(s.etc(), "sudoers.d", SudoersPrefix+name)
 }
 
-// WriteSudoers validates content with visudo (on a private temp file) and
-// installs it atomically as root:root 0440.
-func (s *System) WriteSudoers(ctx context.Context, name string, content []byte) error {
+// sudoersWitnessPrefix starts every undo witness. The leading dot makes
+// sudo ignore the file.
+const sudoersWitnessPrefix = ".airctl-undo-"
+
+// sudoersTokenLen is the length of ids.IDs.Token (256 bits, hex).
+const sudoersTokenLen = 64
+
+func validSudoersName(name string) bool {
+	if name == "" || strings.Contains(name, "..") {
+		return false
+	}
+	for _, c := range name {
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validSudoersToken(token string) bool {
+	if len(token) != sudoersTokenLen {
+		return false
+	}
+	for _, c := range token {
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func checkSudoersWitnessID(name, token string) error {
+	if !validSudoersName(name) || !validSudoersToken(token) {
+		return fault.New(fault.Invalid, "invalid sudoers witness id %q/%q", name, token)
+	}
+	return nil
+}
+
+func (s *System) sudoersDir() string {
+	return path.Join(s.etc(), "sudoers.d")
+}
+
+func sudoersWitnessFile(name, token string) string {
+	return sudoersWitnessPrefix + name + "-" + token
+}
+
+func (s *System) sudoersWitnessPath(name, token string) string {
+	return path.Join(s.sudoersDir(), sudoersWitnessFile(name, token))
+}
+
+// ParseSudoersWitnessFile splits a witness file name into drop-in name and token.
+func ParseSudoersWitnessFile(file string) (name, token string, ok bool) {
+	rest, found := strings.CutPrefix(file, sudoersWitnessPrefix)
+	if !found || len(rest) < sudoersTokenLen+2 {
+		return "", "", false
+	}
+	token = rest[len(rest)-sudoersTokenLen:]
+	if rest[len(rest)-sudoersTokenLen-1] != '-' {
+		return "", "", false
+	}
+	name = rest[:len(rest)-sudoersTokenLen-1]
+	if !validSudoersName(name) || !validSudoersToken(token) {
+		return "", "", false
+	}
+	return name, token, true
+}
+
+// CaptureSudoers reads the drop-in with its mode and owner under sudoersMu.
+func (s *System) CaptureSudoers(name string) (spi.SudoersSnapshot, error) {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	return s.captureSudoersUnlocked(name)
+}
+
+// captureSudoersUnlocked reads the drop-in with its mode and owner. The
+// caller must hold sudoersMu.
+func (s *System) captureSudoersUnlocked(name string) (spi.SudoersSnapshot, error) {
+	b, st, err := fsx.ReadFileAt(s.sudoersPath(name), maxSudoersDropIn)
+	if fsx.IsNotExist(err) {
+		return spi.SudoersSnapshot{}, nil
+	}
+	if err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	return spi.SudoersSnapshot{Present: true, Content: b, Mode: st.Mode & 0o7777, UID: int(st.Uid), GID: int(st.Gid)}, nil
+}
+
+func sudoersMatches(cur spi.SudoersSnapshot, exp spi.SudoersExpect) bool {
+	if cur.Present != exp.Present {
+		return false
+	}
+	if !exp.Present {
+		return true
+	}
+	return sha256hex.Sum(cur.Content) == exp.SHA256
+}
+
+// removeSudoersUnlocked removes the drop-in (missing is fine). Caller holds sudoersMu.
+func (s *System) removeSudoersUnlocked(name string) error {
+	err := fsx.RemoveAt(s.sudoersPath(name))
+	if fsx.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func (s *System) witnessExistsUnlocked(name, token string) (bool, error) {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return false, err
+	}
+	_, err := os.Lstat(s.sudoersWitnessPath(name, token))
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, err
+}
+
+func (s *System) removeWitnessUnlocked(name, token string) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	err := fsx.RemoveAtSync(s.sudoersWitnessPath(name, token))
+	if fsx.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+// isolateSudoersUnlocked renames the live drop-in to token's witness and
+// fsyncs the directory. Caller holds sudoersMu. The destination must not exist.
+func (s *System) isolateSudoersUnlocked(name, token string) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	d, err := fsx.OpenDir(s.sudoersDir())
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.RenameNoReplace(SudoersPrefix+name, sudoersWitnessFile(name, token))
+}
+
+func readSudoersNow(now spi.SudoersNow) (int64, error) {
+	if now == nil {
+		return 0, fault.New(fault.Internal, "sudoers clock is required")
+	}
+	return now()
+}
+
+// ReplaceSudoersIfMatch validates content and installs it atomically as
+// root:root 0440 under sudoersMu only when the live drop-in still matches
+// expected. If post-install visudo -cq fails, now is read under the lock
+// and shouldRestoreBefore decides whether the prior snapshot is written back.
+func (s *System) ReplaceSudoersIfMatch(ctx context.Context, name string, expected spi.SudoersExpect, content []byte, shouldRestoreBefore func(cur []byte, now int64) bool, now spi.SudoersNow) error {
+	if now == nil {
+		return fault.New(fault.Internal, "sudoers clock is required")
+	}
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	cur, err := s.captureSudoersUnlocked(name)
+	if err != nil {
+		return err
+	}
+	if !sudoersMatches(cur, expected) {
+		return fault.New(fault.Conflict, "sudoers %s changed before mutation", name)
+	}
 	if _, err := execx.Run(ctx, []string{"/usr/sbin/visudo", "-cq", "-f", "-"}, execx.Options{Stdin: content, Timeout: time.Minute}); err != nil {
 		return fmt.Errorf("visudo rejected drop-in: %w", err)
 	}
@@ -281,17 +456,223 @@ func (s *System) WriteSudoers(ctx context.Context, name string, content []byte) 
 		return err
 	}
 	if _, err := execx.Run(ctx, []string{"/usr/sbin/visudo", "-cq"}, execx.Options{Timeout: time.Minute}); err != nil {
-		_ = fsx.RemoveAt(s.sudoersPath(name))
+		n, nerr := readSudoersNow(now)
+		if nerr != nil {
+			rerr := s.removeSudoersUnlocked(name)
+			return fmt.Errorf("visudo -c failed after install: %w", errors.Join(err, nerr, rerr))
+		}
+		if cur.Present && shouldRestoreBefore != nil && shouldRestoreBefore(cur.Content, n) {
+			if rerr := fsx.WriteFileAt(s.sudoersPath(name), cur.Content, cur.Mode, cur.UID, cur.GID); rerr != nil {
+				return fmt.Errorf("visudo -c failed after install: %w", errors.Join(err, fmt.Errorf("restore prior drop-in: %w", rerr)))
+			}
+			return fmt.Errorf("visudo -c failed after install (prior drop-in restored): %w", err)
+		}
+		if rerr := s.removeSudoersUnlocked(name); rerr != nil {
+			return fmt.Errorf("visudo -c failed after install: %w", errors.Join(err, fmt.Errorf("remove bad drop-in: %w", rerr)))
+		}
 		return fmt.Errorf("visudo -c failed after install (drop-in removed): %w", err)
 	}
 	return nil
 }
 
-// RemoveSudoers removes the drop-in (missing is fine).
-func (s *System) RemoveSudoers(name string) error {
-	err := fsx.RemoveAt(s.sudoersPath(name))
-	if fsx.IsNotExist(err) {
+// ClearSudoersIfMatch isolates the drop-in into token's witness under
+// sudoersMu only when the live drop-in still matches expected.
+func (s *System) ClearSudoersIfMatch(name string, expected spi.SudoersExpect, token string) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	cur, err := s.captureSudoersUnlocked(name)
+	if err != nil {
+		return err
+	}
+	if !sudoersMatches(cur, expected) {
+		return fault.New(fault.Conflict, "sudoers %s changed before clear", name)
+	}
+	if !cur.Present {
 		return nil
 	}
-	return err
+	return s.isolateSudoersUnlocked(name, token)
+}
+
+// renameWitnessToLiveUnlocked renames token's witness onto the live
+// drop-in (replacing it) and fsyncs the directory. One POSIX rename both
+// publishes the witness content as the live file and destroys the witness,
+// so no crash can leave "before published, witness still present".
+// Caller holds sudoersMu.
+func (s *System) renameWitnessToLiveUnlocked(name, token string) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	d, err := fsx.OpenDir(s.sudoersDir())
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Rename(sudoersWitnessFile(name, token), SudoersPrefix+name)
+}
+
+// publishBeforeViaWitnessUnlocked writes before into token's witness
+// (atomic temp-file replace) and then renames the witness onto the live
+// drop-in. Caller holds sudoersMu.
+func (s *System) publishBeforeViaWitnessUnlocked(name, token string, before spi.SudoersSnapshot) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	if err := fsx.WriteFileAt(s.sudoersWitnessPath(name, token), before.Content, before.Mode, before.UID, before.GID); err != nil {
+		return err
+	}
+	return s.renameWitnessToLiveUnlocked(name, token)
+}
+
+// RevertSudoers undoes the step identified by token. See spi.Sudoers.
+// Every path that publishes before does so either with no witness present
+// (single atomic WriteFileAt of the live file) or by renaming this token's
+// witness onto the live file, so before is never on disk while the witness
+// that would authorize publishing it again still exists.
+func (s *System) RevertSudoers(name, token string, before spi.SudoersSnapshot, shouldRestoreBefore func(before []byte, now int64) bool, afterPresent bool, afterSHA256 string, afterExpiresAt int64, now spi.SudoersNow) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	if now == nil {
+		return fault.New(fault.Internal, "sudoers clock is required")
+	}
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	n, err := readSudoersNow(now)
+	if err != nil {
+		return err
+	}
+	cur, err := s.captureSudoersUnlocked(name)
+	if err != nil {
+		return err
+	}
+	witness, err := s.witnessExistsUnlocked(name, token)
+	if err != nil {
+		return err
+	}
+	restore := before.Present && shouldRestoreBefore != nil && shouldRestoreBefore(before.Content, n)
+	if afterPresent {
+		matched := cur.Present && sha256hex.Sum(cur.Content) == afterSHA256
+		swept := !cur.Present && witness && afterExpiresAt > 0 && n >= afterExpiresAt
+		switch {
+		case matched && restore && witness:
+			return s.publishBeforeViaWitnessUnlocked(name, token, before)
+		case matched && restore:
+			return fsx.WriteFileAt(s.sudoersPath(name), before.Content, before.Mode, before.UID, before.GID)
+		case matched:
+			if witness {
+				if err := s.removeWitnessUnlocked(name, token); err != nil {
+					return err
+				}
+			}
+			return s.removeSudoersUnlocked(name)
+		case swept && restore:
+			return s.publishBeforeViaWitnessUnlocked(name, token, before)
+		case witness:
+			// swept && !restore, or neither matched nor swept.
+			return s.removeWitnessUnlocked(name, token)
+		}
+		return nil
+	}
+	if !witness {
+		return nil
+	}
+	if !cur.Present && restore {
+		// The witness was renamed from the live drop-in by
+		// ClearSudoersIfMatch and still holds before exactly.
+		return s.renameWitnessToLiveUnlocked(name, token)
+	}
+	return s.removeWitnessUnlocked(name, token)
+}
+
+// ListJITSudoers lists airctl-managed JIT drop-in names ("jit-<user>").
+func (s *System) ListJITSudoers() ([]string, error) {
+	dir := s.sudoersDir()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	prefix := SudoersPrefix + "jit-"
+	var out []string
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasPrefix(name, prefix) {
+			out = append(out, strings.TrimPrefix(name, SudoersPrefix))
+		}
+	}
+	return out, nil
+}
+
+// RemoveSudoersIf removes or isolates name only if it is still present and
+// drop accepts the content read while sudoers mutations are excluded.
+func (s *System) RemoveSudoersIf(name string, drop func([]byte) bool, witnessToken func([]byte) (string, bool, error)) (bool, error) {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	b, err := os.ReadFile(s.sudoersPath(name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if drop == nil || !drop(b) {
+		return false, nil
+	}
+	if witnessToken != nil {
+		token, keep, err := witnessToken(b)
+		if err != nil {
+			return false, err
+		}
+		if keep {
+			if err := s.isolateSudoersUnlocked(name, token); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+	}
+	if err := fsx.RemoveAt(s.sudoersPath(name)); err != nil && !fsx.IsNotExist(err) {
+		return false, err
+	}
+	return true, nil
+}
+
+// ListSudoersWitnesses lists isolated undo witnesses.
+func (s *System) ListSudoersWitnesses() ([]spi.SudoersWitness, error) {
+	ents, err := os.ReadDir(s.sudoersDir())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []spi.SudoersWitness
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		name, token, ok := ParseSudoersWitnessFile(e.Name())
+		if !ok {
+			continue
+		}
+		out = append(out, spi.SudoersWitness{Name: name, Token: token})
+	}
+	return out, nil
+}
+
+// RemoveSudoersWitness deletes one witness. Missing is success.
+func (s *System) RemoveSudoersWitness(name, token string) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	return s.removeWitnessUnlocked(name, token)
 }

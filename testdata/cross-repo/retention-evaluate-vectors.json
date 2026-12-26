@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "id": "retention-evaluate-vectors",
+  "description": "Cross-repo retention Evaluate boundary vectors. Owned by AirCLI-CTL. AirCLI-Web currently only validates/summarizes policies; when it grows an Evaluate mirror, load this file instead of hand-mirroring.",
+  "nowUTC": "2026-06-01T12:00:00Z",
+  "tz": "UTC",
+  "vectors": [
+    {
+      "name": "max_age_days_keeps_within_window",
+      "policy": {
+        "keep_last": 1,
+        "hourly": 0,
+        "daily": 0,
+        "weekly": 0,
+        "monthly": 0,
+        "yearly": 0,
+        "max_age_days": 30,
+        "min_keep": 1
+      },
+      "items": [
+        {
+          "id": "newest",
+          "createdAtUTC": "2026-06-01T11:00:00Z"
+        },
+        {
+          "id": "young-5d",
+          "createdAtUTC": "2026-05-27T12:00:00Z"
+        },
+        {
+          "id": "young-29d",
+          "createdAtUTC": "2026-05-03T12:00:00Z"
+        },
+        {
+          "id": "old-35d",
+          "createdAtUTC": "2026-04-27T12:00:00Z"
+        },
+        {
+          "id": "old-60d",
+          "createdAtUTC": "2026-04-02T12:00:00Z"
+        }
+      ],
+      "wantKeep": [
+        "newest",
+        "young-5d",
+        "young-29d"
+      ],
+      "wantDelete": [
+        "old-35d",
+        "old-60d"
+      ]
+    }
+  ]
+}

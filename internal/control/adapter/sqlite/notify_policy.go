@@ -1,7 +1,6 @@
 package sqlite
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
@@ -10,14 +9,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyset"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/matcher"
 )
-
-func mustJSON(v any, empty string) string {
-	b, err := json.Marshal(v)
-	if err != nil || string(b) == "null" {
-		return empty
-	}
-	return string(b)
-}
 
 // ---- Routes ----
 
@@ -28,9 +19,9 @@ func (t *txn) CreateRoute(r notify.Route) error {
 		escalate_channel_ids_json,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.Name, r.Priority, boolInt(r.Enabled),
-		mustJSON(r.Matchers, "[]"), mustJSON(r.ChannelIDs, "[]"), boolInt(r.ContinueChain),
-		mustJSON(r.GroupBy, "[]"), r.GroupWaitSec, r.RepeatIntervalSec,
-		r.EscalateAfterSec, mustJSON(r.EscalateChannelIDs, "[]"), r.CreatedAt, r.UpdatedAt)
+		JSONCol[[]matcher.Spec]{Val: r.Matchers, Empty: "[]"}, JSONCol[[]string]{Val: r.ChannelIDs, Empty: "[]"}, boolInt(r.ContinueChain),
+		JSONCol[[]string]{Val: r.GroupBy, Empty: "[]"}, r.GroupWaitSec, r.RepeatIntervalSec,
+		r.EscalateAfterSec, JSONCol[[]string]{Val: r.EscalateChannelIDs, Empty: "[]"}, r.CreatedAt, r.UpdatedAt)
 	return err
 }
 
@@ -40,9 +31,9 @@ func (t *txn) UpdateRoute(r notify.Route) error {
 		group_by_json=?,group_wait_sec=?,repeat_interval_sec=?,escalate_after_sec=?,
 		escalate_channel_ids_json=?,updated_at=? WHERE id=?`,
 		r.Name, r.Priority, boolInt(r.Enabled),
-		mustJSON(r.Matchers, "[]"), mustJSON(r.ChannelIDs, "[]"), boolInt(r.ContinueChain),
-		mustJSON(r.GroupBy, "[]"), r.GroupWaitSec, r.RepeatIntervalSec,
-		r.EscalateAfterSec, mustJSON(r.EscalateChannelIDs, "[]"), r.UpdatedAt, r.ID)
+		JSONCol[[]matcher.Spec]{Val: r.Matchers, Empty: "[]"}, JSONCol[[]string]{Val: r.ChannelIDs, Empty: "[]"}, boolInt(r.ContinueChain),
+		JSONCol[[]string]{Val: r.GroupBy, Empty: "[]"}, r.GroupWaitSec, r.RepeatIntervalSec,
+		r.EscalateAfterSec, JSONCol[[]string]{Val: r.EscalateChannelIDs, Empty: "[]"}, r.UpdatedAt, r.ID)
 	return err
 }
 
@@ -65,10 +56,19 @@ func scanRoute(sc rowScanner) (notify.Route, error) {
 	}
 	r.Enabled = enabled != 0
 	r.ContinueChain = cont != 0
-	_ = json.Unmarshal([]byte(mJSON), &r.Matchers)
-	_ = json.Unmarshal([]byte(chJSON), &r.ChannelIDs)
-	_ = json.Unmarshal([]byte(gbJSON), &r.GroupBy)
-	_ = json.Unmarshal([]byte(escJSON), &r.EscalateChannelIDs)
+	var err error
+	if r.Matchers, err = DecodeJSON(mJSON, []matcher.Spec{}); err != nil {
+		return r, err
+	}
+	if r.ChannelIDs, err = DecodeJSON(chJSON, []string{}); err != nil {
+		return r, err
+	}
+	if r.GroupBy, err = DecodeJSON(gbJSON, []string(nil)); err != nil {
+		return r, err
+	}
+	if r.EscalateChannelIDs, err = DecodeJSON(escJSON, []string(nil)); err != nil {
+		return r, err
+	}
 	if r.Matchers == nil {
 		r.Matchers = []matcher.Spec{}
 	}
@@ -93,13 +93,13 @@ func (t *txn) ListRoutes() ([]notify.Route, error) {
 func (t *txn) CreateSilence(s notify.Silence) error {
 	_, err := t.exec(`INSERT INTO notify_silences(id,matchers_json,starts_at,ends_at,comment,created_by,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,?)`,
-		s.ID, mustJSON(s.Matchers, "[]"), s.StartsAt, s.EndsAt, s.Comment, s.CreatedBy, s.CreatedAt, s.UpdatedAt)
+		s.ID, JSONCol[[]matcher.Spec]{Val: s.Matchers, Empty: "[]"}, s.StartsAt, s.EndsAt, s.Comment, s.CreatedBy, s.CreatedAt, s.UpdatedAt)
 	return err
 }
 
 func (t *txn) UpdateSilence(s notify.Silence) error {
 	_, err := t.exec(`UPDATE notify_silences SET matchers_json=?,starts_at=?,ends_at=?,comment=?,updated_at=? WHERE id=?`,
-		mustJSON(s.Matchers, "[]"), s.StartsAt, s.EndsAt, s.Comment, s.UpdatedAt, s.ID)
+		JSONCol[[]matcher.Spec]{Val: s.Matchers, Empty: "[]"}, s.StartsAt, s.EndsAt, s.Comment, s.UpdatedAt, s.ID)
 	return err
 }
 
@@ -117,7 +117,10 @@ func scanSilence(sc rowScanner) (notify.Silence, error) {
 	if err := sc.Scan(&s.ID, &mJSON, &s.StartsAt, &s.EndsAt, &s.Comment, &s.CreatedBy, &s.CreatedAt, &s.UpdatedAt); err != nil {
 		return s, err
 	}
-	_ = json.Unmarshal([]byte(mJSON), &s.Matchers)
+	var err error
+	if s.Matchers, err = DecodeJSON(mJSON, []matcher.Spec{}); err != nil {
+		return s, err
+	}
 	if s.Matchers == nil {
 		s.Matchers = []matcher.Spec{}
 	}
@@ -137,13 +140,13 @@ func (t *txn) ListSilences() ([]notify.Silence, error) {
 func (t *txn) CreateInhibitRule(r notify.InhibitRule) error {
 	_, err := t.exec(`INSERT INTO notify_inhibit_rules(id,name,enabled,source_matchers_json,target_matchers_json,equal_labels_json,created_at,updated_at)
 		VALUES(?,?,?,?,?,?,?,?)`,
-		r.ID, r.Name, boolInt(r.Enabled), mustJSON(r.SourceMatchers, "[]"), mustJSON(r.TargetMatchers, "[]"), mustJSON(r.EqualLabels, "[]"), r.CreatedAt, r.UpdatedAt)
+		r.ID, r.Name, boolInt(r.Enabled), JSONCol[[]matcher.Spec]{Val: r.SourceMatchers, Empty: "[]"}, JSONCol[[]matcher.Spec]{Val: r.TargetMatchers, Empty: "[]"}, JSONCol[[]string]{Val: r.EqualLabels, Empty: "[]"}, r.CreatedAt, r.UpdatedAt)
 	return err
 }
 
 func (t *txn) UpdateInhibitRule(r notify.InhibitRule) error {
 	_, err := t.exec(`UPDATE notify_inhibit_rules SET name=?,enabled=?,source_matchers_json=?,target_matchers_json=?,equal_labels_json=?,updated_at=? WHERE id=?`,
-		r.Name, boolInt(r.Enabled), mustJSON(r.SourceMatchers, "[]"), mustJSON(r.TargetMatchers, "[]"), mustJSON(r.EqualLabels, "[]"), r.UpdatedAt, r.ID)
+		r.Name, boolInt(r.Enabled), JSONCol[[]matcher.Spec]{Val: r.SourceMatchers, Empty: "[]"}, JSONCol[[]matcher.Spec]{Val: r.TargetMatchers, Empty: "[]"}, JSONCol[[]string]{Val: r.EqualLabels, Empty: "[]"}, r.UpdatedAt, r.ID)
 	return err
 }
 
@@ -163,9 +166,16 @@ func scanInhibitRule(sc rowScanner) (notify.InhibitRule, error) {
 		return r, err
 	}
 	r.Enabled = enabled != 0
-	_ = json.Unmarshal([]byte(smJSON), &r.SourceMatchers)
-	_ = json.Unmarshal([]byte(tmJSON), &r.TargetMatchers)
-	_ = json.Unmarshal([]byte(eqJSON), &r.EqualLabels)
+	var err error
+	if r.SourceMatchers, err = DecodeJSON(smJSON, []matcher.Spec(nil)); err != nil {
+		return r, err
+	}
+	if r.TargetMatchers, err = DecodeJSON(tmJSON, []matcher.Spec(nil)); err != nil {
+		return r, err
+	}
+	if r.EqualLabels, err = DecodeJSON(eqJSON, []string(nil)); err != nil {
+		return r, err
+	}
 	return r, nil
 }
 
@@ -191,7 +201,7 @@ func (t *txn) ArmGroupEscalation(groupKey, signalID string, escalateAt int64, ch
 	_, err := t.exec(`UPDATE notify_groups
 		SET escalate_at=?, escalation_state='armed', escalate_channel_ids_json=?, signal_id=?, updated_at=?
 		WHERE group_key=? AND escalation_state IN ('none','cancelled')`,
-		escalateAt, mustJSON(channelIDs, "[]"), signalID, now, groupKey)
+		escalateAt, JSONCol[[]string]{Val: channelIDs, Empty: "[]"}, signalID, now, groupKey)
 	return err
 }
 
@@ -205,7 +215,10 @@ func scanGroupRecord(sc rowScanner) (notify.GroupRecord, error) {
 		return g, err
 	}
 	g.EscalationState = notify.EscalationState(st)
-	_ = json.Unmarshal([]byte(escJSON), &g.EscalateChannelIDs)
+	var err error
+	if g.EscalateChannelIDs, err = DecodeJSON(escJSON, []string(nil)); err != nil {
+		return g, err
+	}
 	return g, nil
 }
 

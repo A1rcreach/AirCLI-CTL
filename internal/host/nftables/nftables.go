@@ -5,17 +5,26 @@ package nftables
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/genguard"
 )
 
-const DefaultConfirmWindow = 60 * time.Second
+const (
+	DefaultConfirmWindow   = 60 * time.Second
+	DefaultRollbackTimeout = 10 * time.Second
+)
+
+// ErrClosed is returned by Apply after the Manager has been closed.
+var ErrClosed = errors.New("nftables: manager closed")
 
 // Rule is one allowlist firewall rule.
 type Rule struct {
@@ -110,14 +119,19 @@ func Render(rules []Rule, floor FloorConfig) (string, error) {
 
 // Manager applies nftables policies with an automatic 60-second rollback timer.
 type Manager struct {
-	ConfirmWindow time.Duration
-	RunNFT        func(ctx context.Context, script string) error
+	ConfirmWindow   time.Duration
+	RollbackTimeout time.Duration
+	RunNFT          func(ctx context.Context, script string) error
 
-	mu         sync.Mutex
+	execMu     sync.Mutex
+	guard      genguard.Guard
+	closed     atomic.Bool
 	active     string
 	pending    string
 	timer      *time.Timer
 	rollbacked int
+	baseCtx    context.Context
+	baseCancel context.CancelFunc
 }
 
 func (m *Manager) applyScript(ctx context.Context, script string) error {
@@ -128,56 +142,113 @@ func (m *Manager) applyScript(ctx context.Context, script string) error {
 	return err
 }
 
-// Apply renders and applies rules, arming a local rollback timer to restore the
-// previous ruleset unless Confirm is called within ConfirmWindow (default 60s).
+func (m *Manager) ensureBaseCtxLocked() context.Context {
+	if m.baseCtx == nil {
+		m.baseCtx, m.baseCancel = context.WithCancel(context.Background())
+	}
+	return m.baseCtx
+}
+
+// Apply renders and applies rules, arming a generation-guarded rollback timer
+// to restore the previous ruleset unless Confirm is called within ConfirmWindow.
+// External nft execution is serialized by execMu outside guard.mu so Confirm
+// and Close are never starved by a slow nft process.
 func (m *Manager) Apply(ctx context.Context, rules []Rule, floor FloorConfig) error {
 	script, err := Render(rules, floor)
 	if err != nil {
-		return err
-	}
-	if err := m.applyScript(ctx, script); err != nil {
 		return err
 	}
 	win := m.ConfirmWindow
 	if win <= 0 {
 		win = DefaultConfirmWindow
 	}
-	m.mu.Lock()
-	if m.timer != nil {
-		m.timer.Stop()
+
+	m.execMu.Lock()
+	defer m.execMu.Unlock()
+
+	if m.closed.Load() {
+		return ErrClosed
 	}
-	prev := m.active
-	m.pending = script
-	m.timer = time.AfterFunc(win, func() {
-		m.mu.Lock()
-		if m.pending != script {
-			m.mu.Unlock()
-			return
+	if err := m.applyScript(ctx, script); err != nil {
+		return err
+	}
+
+	_, err = m.guard.Advance(func(gen uint64) error {
+		if m.closed.Load() {
+			return ErrClosed
 		}
-		m.pending = ""
-		m.rollbacked++
-		m.mu.Unlock()
-		if prev == "" {
-			prev = "delete table inet airctl\n"
+		if m.timer != nil {
+			m.timer.Stop()
 		}
-		_ = m.applyScript(context.Background(), prev)
+		prev := m.active
+		baseCtx := m.ensureBaseCtxLocked()
+		m.pending = script
+		m.timer = time.AfterFunc(win, func() {
+			var restore string
+			var shouldRun bool
+			m.guard.RunIfCurrent(gen, func() {
+				if m.closed.Load() {
+					return
+				}
+				m.pending = ""
+				m.timer = nil
+				m.rollbacked++
+				restore = prev
+				if restore == "" {
+					restore = "delete table inet airctl\n"
+				}
+				shouldRun = true
+			})
+			if !shouldRun {
+				return
+			}
+			m.execMu.Lock()
+			defer m.execMu.Unlock()
+			if m.guard.Generation() != gen || m.closed.Load() {
+				return
+			}
+			rbTimeout := m.RollbackTimeout
+			if rbTimeout <= 0 {
+				rbTimeout = DefaultRollbackTimeout
+			}
+			rbCtx, cancel := context.WithTimeout(baseCtx, rbTimeout)
+			defer cancel()
+			_ = m.applyScript(rbCtx, restore)
+		})
+		return nil
 	})
-	m.mu.Unlock()
-	return nil
+	return err
 }
 
 // Confirm commits the pending ruleset and cancels the auto-rollback timer.
 func (m *Manager) Confirm() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.pending == "" {
-		return false
-	}
-	if m.timer != nil {
-		m.timer.Stop()
-		m.timer = nil
-	}
-	m.active = m.pending
-	m.pending = ""
-	return true
+	return m.guard.Commit(func(uint64) {
+		if m.timer != nil {
+			m.timer.Stop()
+			m.timer = nil
+		}
+		m.active = m.pending
+		m.pending = ""
+	})
+}
+
+// Close stops any pending auto-rollback timer, invalidates the pending
+// generation, and cancels any in-flight rollback execution.
+func (m *Manager) Close() {
+	m.closed.Store(true)
+	m.guard.Cancel(func(uint64) {
+		if m.timer != nil {
+			m.timer.Stop()
+			m.timer = nil
+		}
+		m.pending = ""
+		if m.baseCancel != nil {
+			m.baseCancel()
+		}
+	})
+}
+
+// Stop is an alias for Close.
+func (m *Manager) Stop() {
+	m.Close()
 }

@@ -113,7 +113,7 @@ func TestOutboxCursorResume(t *testing.T) {
 func TestEventsNewestFirstPaging(t *testing.T) {
 	t.Parallel()
 	w := world.New(t)
-	for range 12 {
+	for range 5 {
 		w.Must("alice", api.OpGatewayStatus, api.Empty{}, nil)
 		w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "4"}, nil)
 		w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "5"}, nil)

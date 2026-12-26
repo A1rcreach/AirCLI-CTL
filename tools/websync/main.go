@@ -9,6 +9,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/atomicfs"
 )
 
 // Site is where the build goes, relative to the repository root.
@@ -51,28 +53,34 @@ func Check(build fs.FS, fp string) error {
 	return nil
 }
 
-// Sync checks build and replaces everything in dir but its .gitignore
-// with it.
+// Sync checks build and atomically replaces dir (preserving its .gitignore)
+// by staging all files into a sibling temporary directory, fsyncing the tree,
+// and swapping it into place.
 func Sync(build fs.FS, dir, fp string) error {
 	if err := Check(build, fp); err != nil {
 		return err
 	}
-	old, err := os.ReadDir(dir)
+	cleanDir := filepath.Clean(dir)
+	stage, err := atomicfs.NewStageDir(filepath.Dir(cleanDir), ".websync-stage-*", 0o755)
 	if err != nil {
 		return err
 	}
-	for _, e := range old {
-		if e.Name() != ".gitignore" {
-			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-				return err
-			}
+	defer func() { _ = stage.Abort() }()
+
+	// Preserve existing .gitignore if present.
+	if gi, err := os.ReadFile(filepath.Join(cleanDir, ".gitignore")); err == nil {
+		if err := os.WriteFile(filepath.Join(stage.Path(), ".gitignore"), gi, 0o644); err != nil {
+			return err
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	return fs.WalkDir(build, ".", func(p string, d fs.DirEntry, err error) error {
+
+	if err := fs.WalkDir(build, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || p == "." {
 			return err
 		}
-		dst := filepath.Join(dir, filepath.FromSlash(p))
+		dst := filepath.Join(stage.Path(), filepath.FromSlash(p))
 		if d.IsDir() {
 			return os.Mkdir(dst, 0o755)
 		}
@@ -84,5 +92,8 @@ func Sync(build fs.FS, dir, fp string) error {
 			return err
 		}
 		return os.WriteFile(dst, b, 0o644)
-	})
+	}); err != nil {
+		return err
+	}
+	return stage.SwapDir(cleanDir)
 }

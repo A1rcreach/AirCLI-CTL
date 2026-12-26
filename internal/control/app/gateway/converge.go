@@ -16,6 +16,7 @@ import (
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/cfgver"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
@@ -36,9 +37,31 @@ func (e loadError) Unwrap() error { return e.error }
 // checked again) and alerts. Success records sites and the placement
 // (the previous one is kept) and only then prunes the files of every
 // other target.
+type convergeOpts struct {
+	expectRev *int
+	expectSHA string
+	source    string
+	author    string
+	note      string
+	syncSites bool
+}
+
 func (m *Module) converge(ctx context.Context, g port.GatewayGeneration, sites []dgw.Site) error {
+	return m.convergeWithVersion(ctx, g, sites, convergeOpts{
+		source: api.ConfigSourceApply,
+		author: "system",
+	})
+}
+
+func (m *Module) convergeWithVersion(ctx context.Context, g port.GatewayGeneration, sites []dgw.Site, opts convergeOpts) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// a handover may have made another generation current while this
 	// waited (Gate commits under the same lock)
 	if m.Process != nil {
@@ -58,6 +81,21 @@ func (m *Module) converge(ctx context.Context, g port.GatewayGeneration, sites [
 	var applied []dgw.Site
 	var hasApplied bool
 	if err := m.Store.Read(ctx, func(r Repo) error {
+		if opts.expectRev != nil || opts.expectSHA != "" {
+			cur, _, err := r.LatestConfigVersion(string(cfgver.DomainGateway), gatewayTarget, "")
+			if err != nil {
+				return err
+			}
+			expRev := -1
+			if opts.expectRev != nil {
+				expRev = *opts.expectRev
+			}
+			if mismatch := cfgver.CheckLock(cur.Revision, cur.SHA256, expRev, opts.expectSHA); mismatch != nil {
+				return fault.User(fault.Conflict, "err.detail.gateway.config_version_conflict",
+					map[string]string{"version": fmt.Sprint(mismatch.CurrentRevision), "expect": fmt.Sprint(mismatch.ExpectedRevision)},
+					"gateway configuration version conflict: %v", mismatch)
+			}
+		}
 		for _, name := range certNames(sites) {
 			c, err := r.GetCert(name)
 			if err != nil {
@@ -85,8 +123,73 @@ func (m *Module) converge(ctx context.Context, g port.GatewayGeneration, sites [
 		}
 		return m.rollback(ctx, g, err, root, sites, want, applied, hasApplied, placed)
 	}
-	if err := m.Store.Write(ctx, func(r Repo) error { return r.PutApplied(sites, want, m.Env.Now().Unix()) }); err != nil {
-		return err
+	canonical := dgw.CanonicalText(sites)
+	clean, _ := cfgver.Sanitize(cfgver.DomainGateway, canonical)
+	sum := cfgver.Digest(clean)
+	now := m.Env.Now().Unix()
+	source := opts.source
+	if source == "" {
+		source = api.ConfigSourceApply
+	}
+	if err := m.Store.Write(ctx, func(r Repo) error {
+		cur, hasCur, err := r.LatestConfigVersion(string(cfgver.DomainGateway), gatewayTarget, "")
+		if err != nil {
+			return err
+		}
+		if opts.expectRev != nil || opts.expectSHA != "" {
+			expRev := -1
+			if opts.expectRev != nil {
+				expRev = *opts.expectRev
+			}
+			if mismatch := cfgver.CheckLock(cur.Revision, cur.SHA256, expRev, opts.expectSHA); mismatch != nil {
+				return fault.User(fault.Conflict, "err.detail.gateway.config_version_conflict",
+					map[string]string{"version": fmt.Sprint(mismatch.CurrentRevision), "expect": fmt.Sprint(mismatch.ExpectedRevision)},
+					"gateway configuration version conflict: %v", mismatch)
+			}
+		}
+		if opts.syncSites {
+			existing, err := r.ListSites()
+			if err != nil {
+				return err
+			}
+			wantByName := map[string]bool{}
+			for _, s := range sites {
+				wantByName[s.Name] = true
+			}
+			for _, s := range existing {
+				if !wantByName[s.Name] {
+					if err := r.DeleteSite(s.Name); err != nil {
+						return err
+					}
+				}
+			}
+			for _, s := range sites {
+				if err := r.PutSite(s, now); err != nil {
+					return err
+				}
+			}
+		}
+		if err := r.PutApplied(sites, want, now); err != nil {
+			return err
+		}
+		if !hasCur || cur.SHA256 != sum || source == api.ConfigSourceRollback {
+			if _, err := r.AddConfigVersion(port.ConfigVersion{
+				Domain:    string(cfgver.DomainGateway),
+				Target:    gatewayTarget,
+				Text:      clean,
+				SHA256:    sum,
+				Size:      len(clean),
+				Source:    source,
+				Author:    opts.author,
+				Note:      opts.note,
+				CreatedAt: now,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("gateway: live config loaded, failed to persist applied state and version history: %w", err)
 	}
 	m.prune(ctx, targets(want))
 	m.loaded(g)
@@ -192,8 +295,8 @@ func certNames(sites []dgw.Site) []string {
 func targets(ps []port.GatewayPlaced) []string {
 	out := []string{}
 	for _, p := range ps {
-		if p.Current.Target != "" {
-			out = append(out, p.Current.Target)
+		if p.Current.Target != "" && len(p.Current.LeafFingerprint) >= 12 {
+			out = append(out, p.Current.Target+".gen-"+p.Current.LeafFingerprint[:12])
 		}
 	}
 	return out

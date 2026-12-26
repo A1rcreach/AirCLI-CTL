@@ -4,10 +4,14 @@
 >
 > 配套文档：
 > - `daemon-spi.md`：主机代理的 SPI、默认实现 `host`、控制服务与主机代理之间的请求格式；
-> - `modules.md`：各模块的职责、op、验收标准；
+> - `primitives.md`：L0/L3a 基础原语清单与跨模块语义不变量；
+> - `modules.md`：各模块设计索引（按领域拆分于 `docs/architecture/modules/`）；
+> - `roadmap.md`：尚未落地的后续规划（未实现）；
 > - `schema.md`：两个库的 SQLite schema、API 操作表、CLI 命令面；
 > - `docs/spec/`：线协议、CLI、schema、systemd D-Bus 的规格与验收清单；
-> - `docs/operations/units.md`：自有 systemd unit 名与 `units` 配置。
+> - `docs/operations/units.md`：自有 systemd unit 名与 `units` 配置；
+> - `docs/operations/testing.md`：测试架构、`scripts/check.sh` 调度与耗时优化规范；
+> - `docs/README.md`：全仓文档中心导航。
 >
 > 文档约定：描述尚未实现的设计时，整节放在标题含“规划（未实现）”的小节里；其余内容均为当前代码事实。`tools/doccheck` 核对文档里的错误码、op、事件、配置键、unit 名、包路径和限定标识符，只跳过“规划（未实现）”小节里的名字和路径（错误码与 unit 名照样核对），历史变更记录文档（`docs/operations/manual-migration.md`）仅核对错误码。
 >
@@ -123,7 +127,7 @@ root（机器侧请求）── airctl ─────────────�
 |---|---|
 | `layer` | 层表；未登记的包即违规 |
 | `exec` | `os/exec` 只在 `primitive/execx`、testkit、`test/`、`tools/` |
-| `thirdparty` | godbus 只在 `primitive/dbusx`（和 testkit），modernc 只在两面的 `adapter/sqlite`（和 `test`），x/sys 只在原语、daemon、cli，cobra 只在 cli、cmd，`air-kit/go/authz` 只在 `control/app/authz`；`api` 只用标准库 |
+| `thirdparty` | 第三方库按白名单收口：godbus 只在 `primitive/dbusx`（与 testkit），modernc 只在两面 `adapter/sqlite`、`primitive/sqlmigrate`、`primitive/sqliteopen`（与 `test`），x/sys 只在原语、sandbox、daemon、cli，cobra 只在 cli、cmd，`air-kit/go/authz` 只在 `control/app/authz`，加密/SFTP/ACME/WebSocket/yamux/YAML 各自限定在对应原语或适配器；`api` 只用标准库 |
 | `pure` | L1/L2 不 import os/net/syscall/sql/第三方（无任何 `air-kit` 例外） |
 | `clock` | 生产代码只有 `primitive/clock` 调用 `time.Now`/`Since`/`Until` |
 | `unit-of-work` | L4.1 模块不得引用 `port.Tx`、`port.Store`（只拿 `port.UnitOfWork`、`journal.Scope`） |
@@ -140,7 +144,12 @@ root（机器侧请求）── airctl ─────────────�
 | `creds-open` | `Creds.Open` 只在 `app/linkca`、`app/placement`、`app/task`、`host/creds`、`testkit/hostfake` |
 | `no-caddy` | 主机代理代码（`internal/app`、`internal/host`、`internal/daemon`、`internal/spi`、`internal/port`、`internal/domain`、`cmd/airctl/daemon.go`）的标识符、导入路径、字符串和注释里不出现网关程序名（不分大小写）；`testkit/fakecaddy` 与验收 harness 不受限 |
 | `control-imports` / `daemon-imports` | 控制面与数据面互不 import（2.1a） |
-| `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
+| `sealed` | 全仓 `port.Binding` 须为带键字面量且 `(Table, Purpose)` 注册于 `port.SealedColumns`，拦空字段、无键位置字面量、跨文件类型别名与事后赋值 |
+| `bounded-bg-context` | 覆盖 `internal/control/app/*`、`internal/app/*`、`internal/control/server`：禁止向外部/存储 I/O 直接传入无界 `context.Background()` / `context.TODO()` |
+| `no-os-tempdir` | 覆盖 `internal/control/app/*`、`internal/app/*`、`internal/control/server`：禁止调用 `os.TempDir()` 或空目录 `os.CreateTemp` / `os.MkdirTemp` |
+| `typed-handler-params` | 禁止控制面模块手写裸 `.Params.(*api.X)` 类型断言 |
+| `world-layer` / `testkit-world` / `no-legacy-brand` | 单测不依赖 `testkit/world`，testkit 子包不反向依赖 `world`，测试夹具不残留旧品牌名 |
+| `version` | 标识符、字符串、注释、`docs/architecture` 与 `docs/spec` 里不得出现版本标记（Go 第三方模块导入路径与 Kubernetes REST 路径白名单除外） |
 
 #### 2.3.1 规划（未实现）：规则
 
@@ -277,14 +286,21 @@ app/dispatch.Handle（主机代理）
 | `app/outbox` | `events.fetch`、`events.ack` | events（发件箱） |
 | `app/audit` | `audit.exec.*` | exec_log |
 | `control/app/audit`（控制服务） | `audit.authz.*` | ctl.db audit |
+| `control/app/backup`（控制服务） | `backup.*` | ctl.db backup_* |
+| `control/app/node`（控制服务） | `node.*` | ctl.db nodes、node_* |
+| `control/app/telemetry`（控制服务） | `node.telemetry.*` | ctl.db telemetry_* |
+| `control/app/jit`（控制服务） | `jit.*` | ctl.db jit_grants |
+| `control/app/sso`（控制服务） | `sso.*` | ctl.db sso_* |
+| `control/app/machine`（控制服务） | 主机与防火墙编排（`firewall.*`、`control/domain/firewall`） | —（经主机代理 `host/nftables`） |
+| `control/app/discovery`（控制服务） | `discovery.*` | ctl.db discovery_* |
+| `app/task`（主机代理） | 后台长任务执行与终态查询 | task_outcomes |
 
-op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外见 `internal/cli/ops_test.go` 的 `opNames`：`notify.read_all`（`notify read --all`）、协议端点，以及三个内部主体各自的操作 `cert.renew`、`reconcile.correct`、`service.redeliver`（类别 `Internal`，没有命令）。
+op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外见 `internal/cli/ops_test.go` 的 `opNames`：`notify.read_all`（`notify read --all`）、协议端点，以及内部主体操作（`RenewPrincipal`、`ReconcilePrincipal`、`RotationPrincipal`、`DiscoveryPrincipal`，对应 `cert.renew`、`reconcile.correct`、`service.redeliver` 等，类别 `Internal`，没有 CLI 命令）。
 
 ### 3.1 规划（未实现）：模块
 
 | 模块（包） | op 前缀 | 拥有的表 |
 |---|---|---|
-| `app/backup` | `backup.*` | —（备份文件登记在目录里） |
 | `app/metrics` | `metrics.*` | — |
 | `app/plugin` | `plugin.*` | plugins |
 
@@ -374,7 +390,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 | 概念 | 目录 / 包 | 主要类型 | op 前缀 | CLI | 事件来源 |
 |---|---|---|---|---|---|
-| 定时自动备份（控制面） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup` | `backup` |
+| 定时自动备份（控制面） | `control/domain/backup`、`control/app/backup`、`primitive/{aeadstream,keyset,schedule,sigv4}`、`control/adapter/{backupfmt,blobstore}` | `port.BackupRepo`、`port.BlobStore`、`port.BackupCodec` | `backup.*` | `airctl backup` | `backup` |
 | 内部指标聚合 | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
 | 插件（网页扩展点） | `control/app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
 
@@ -399,7 +415,8 @@ internal/
   port/                     L2 存储端口
   spi/                      L2 SPI（机器原语接口）；spitest/ 是契约测试
   primitive/                L3a 原语
-    activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ jsonstrict/（L0 纯原语） membership/（L0 纯规则） peercred/ periodic/ pidfd/ platsign/ procfs/ redact/ retry/ sha256hex/ sqliteopen/ sqlmigrate/ sqlwhere/ tlsbundle/ unixhttp/ websocket/
+    L0 纯原语：aeadstream/ hashchain/ jsonstrict/ keyset/ matcher/ membership/ redact/ resilience/ schedule/ sha256hex/ sigv4/ tmpl/
+    L3a 运行时原语：activation/ clock/ composeyaml/ dbusx/ dirwalk/ execx/ fsx/ ids/ inotify/ mux/ netguard/ peercred/ periodic/ pidfd/ platsign/ procfs/ sdnotify/ sqliteopen/ sqlmigrate/ sqlwhere/ sysfs/ tlsbundle/ unixhttp/ websocket/
   sandbox/                  L3a 沙箱（Landlock；airctl sandbox-exec）
   host/                     L3b SPI 默认实现（按技术命名）
     creds/ docker/ files/ fswatch/ journald/ kube/ nftables/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
@@ -409,7 +426,7 @@ internal/
     audit/ install/ layout/ linkca/ monitor/ observe/ outbox/ owned/ plan/ registry/ sshd/ system/ task/     L4.1 用例模块
     dispatch/               L4.2 分派（Decide）
     wiring/                 L4.3 装配 + Scheduler
-  control/                  控制面（控制服务）：domain/ port/ adapter/ app/{account, audit, authz, cert, discovery, events, feed, gateway, identity, jit, machine, module, monitor, node, notify, plugin, policy, reconcile, secret, service, setting, settings, sshd, sshkey, sso, telemetry, dispatch, wiring} server/；与数据面互不 import
+  control/                  控制面（控制服务）：domain/ port/ adapter/{acme, argon2id, backupfmt, blobstore, caddy, masterkey, procsup, signkey, slack, smtp, sqlite, telegram, webhook} app/{access, account, audit, authz, backup, cert, discovery, events, feed, gateway, identity, jit, machine, module, monitor, node, notify, plugin, policy, reconcile, runtimes, secret, service, setting, sshd, sshkey, sso, telemetry, dispatch, wiring} server/；与数据面互不 import
   daemon/                   L5
   apiclient/ cli/           L6
   archtest/ testkit/        测试支撑（testkit/hostfake 是 SPI 的测试替身）
@@ -425,10 +442,9 @@ tools/websync/              把 AirCLI-Web 的构建输出核对契约指纹后�
 
 ```
 internal/
-  domain/{backup,metric,config}/        L1：定时备份元数据与保留策略、指标模型、环境规则
-  primitive/seal/                       L3a：流式 AES-256-GCM
-  adapter/{backupsink/local,environ}/   L3b：本地备份目标、环境变量读取
-  app/{backup,metrics}/                 L4.1：定时备份与指标聚合模块
+  domain/{metric,config}/               L1：统一指标模型、环境规则
+  adapter/environ/                      L3b：环境变量读取
+  app/metrics/                          L4.1：统一内部指标聚合模块
   webui/plugin/                         L6：插件宿主
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 scripts/docs.sh                         渲染架构文档站（mdBook）
@@ -436,15 +452,14 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 
 ---
 
-## 10. 规划（未实现）：后续演进能力（定时备份、内部指标聚合、环境隔离）
+## 10. 规划（未实现）：后续演进能力（内部指标聚合、环境隔离）
 
-> 状态：**设计，未实现**。控制服务加密快照备份（`airctl admin backup` / `restore`）及节点 Prometheus `/metrics` 端点均已实现；本节记录尚未落地的定时备份编排、统一内部指标与多环境配置文件隔离设计。
+> 状态：**设计，未实现**。声明式加密定时备份（`control/app/backup`，见 `modules.md` §10）、控制服务离线快照（`airctl admin backup` / `restore`）及节点/模块 Prometheus `/metrics` 端点（`port.MetricsCollector`）均已实现；本节记录尚未落地的统一内部指标聚合与多环境配置文件隔离设计。
 
 ### 10.1 总表
 
 | 能力 | 层与包 | 依赖的接口（端口 / 模块提供） | 新增 op | 数据 |
 |---|---|---|---|---|
-| 定时自动备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.1 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`spi.Creds`、`spi.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
 | 内部指标聚合 | L1 `domain/metric`；L4.1 `app/metrics`；L4.2 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`service.drifted`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
 | 环境隔离 | L1 `domain/config`；L2 `port.Environ`；L3b `adapter/environ`；组合根解析 | `spi.Files`、`port.Environ` | 无（`system.status` 增加 `environment`） | `meta.environment`；文件 `config.<env>.json` |
 
@@ -452,15 +467,12 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 
 | 名字 | 层 | 说明 |
 |---|---|---|
-| `port.StoreSnapshot` | L2 | 数据库一致快照 |
-| `port.BackupSink` | L2 | 备份目标：`Put/Get/List/Delete` |
 | `port.Environ` | L2 | 读环境变量 |
 | `journal.gate` | L4.0 提供 | `Hold(ctx)`：新操作等待、在途操作结束 |
-| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.1 提供 | 只读查询，供定时备份与内部指标使用 |
+| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.1 提供 | 只读查询，供内部指标聚合使用 |
 
 ### 10.3 几个贯穿的决定
 
-- **定时备份不进数据库**：恢复会替换整个库，备份登记簿只能落在备份目录本身；恢复需在进程停止时执行。
 - **环境是组合根的事**：用例模块不感知环境；环境与数据库绑定，不一致时拒绝启动。
 
 ---

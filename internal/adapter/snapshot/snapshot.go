@@ -7,13 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
@@ -67,33 +71,56 @@ var _ port.Snapshots = (*Store)(nil)
 
 func (s *Store) dir(id string) string { return path.Join(s.Dir, id) }
 
-// Take captures paths and units into a new snapshot. dirs are recorded
-// only when they exist (their owner/mode is restored; a directory that did
-// not exist is left in place on rollback, never removed with its content).
+var snapSeq atomic.Uint64
+
+func (s *Store) newSnapshotID(now time.Time, version string) string {
+	seq := snapSeq.Add(1)
+	id := (ids.Random{Clock: clock.System{}}).New()
+	if len(id) > 8 {
+		id = id[len(id)-8:]
+	}
+	return fmt.Sprintf("%s-%06d-%s-%s", now.UTC().Format("20060102T150405Z"), seq, id, version)
+}
+
+// Take captures paths and units into a new snapshot using an immutable staging
+// directory (.staging-<id>), fsyncing all files and directories before a single
+// atomic Rename into <Dir>/<id>. Any failure cleans up the staging directory so
+// Load("") never observes a partial snapshot.
 func (s *Store) Take(version string, now time.Time, paths, dirs []string, units []port.UnitState) (*port.Manifest, error) {
-	m := &port.Manifest{ID: now.UTC().Format("20060102T150405Z") + "-" + version, CreatedAt: now.UTC(), Version: version, Units: units}
+	id := s.newSnapshotID(now, version)
+	m := &port.Manifest{ID: id, CreatedAt: now.UTC(), Version: version, Units: units}
 	root, err := ensure(s.Dir, 0o700)
 	if err != nil {
 		return nil, err
 	}
-	root.Close()
-	dir, err := ensure(s.dir(m.ID), 0o700)
+	defer root.Close()
+
+	stageName := ".staging-" + id
+	stageDir, _, err := root.EnsureDir(stageName, 0o700, os.Geteuid(), os.Getegid())
 	if err != nil {
 		return nil, err
 	}
-	defer dir.Close()
-	blobs, _, err := dir.EnsureDir("blobs", 0o700, 0, 0)
+	committed := false
+	defer func() {
+		stageDir.Close()
+		if !committed {
+			_ = root.RemoveTree(stageName)
+		}
+	}()
+
+	blobs, _, err := stageDir.EnsureDir("blobs", 0o700, os.Geteuid(), os.Getegid())
 	if err != nil {
 		return nil, err
 	}
 	defer blobs.Close()
+
 	for _, p := range paths {
 		e, data, err := capture(p)
 		if err != nil {
 			return nil, err
 		}
 		if e.Kind == port.SnapFile {
-			if err := blobs.WriteFile(e.SHA256, data, 0o600, 0, 0); err != nil {
+			if err := blobs.WriteFile(e.SHA256, data, 0o600, os.Geteuid(), os.Getegid()); err != nil {
 				return nil, err
 			}
 		}
@@ -111,9 +138,15 @@ func (s *Store) Take(version string, now time.Time, paths, dirs []string, units 
 		}
 	}
 	b, _ := json.MarshalIndent(m, "", "  ")
-	if err := dir.WriteFile("manifest.json", b, 0o600, 0, 0); err != nil {
+	if err := stageDir.WriteFile("manifest.json", b, 0o600, os.Geteuid(), os.Getegid()); err != nil {
 		return nil, err
 	}
+	blobs.Close()
+	stageDir.Close()
+	if err := root.Rename(stageName, id); err != nil {
+		return nil, err
+	}
+	committed = true
 	return m, nil
 }
 
@@ -123,7 +156,7 @@ func ensure(abs string, mode uint32) (*fsx.Dir, error) {
 		return nil, err
 	}
 	defer parent.Close()
-	d, _, err := parent.EnsureDir(name, mode, 0, 0)
+	d, _, err := parent.EnsureDir(name, mode, os.Geteuid(), os.Getegid())
 	return d, err
 }
 

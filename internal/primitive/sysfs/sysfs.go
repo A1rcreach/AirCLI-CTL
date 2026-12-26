@@ -1,9 +1,11 @@
-// Package sysfs provides stateless, privilege-free readers for Linux /sys/class
-// hardware telemetry (hwmon, thermal_zone, nvme, drm, power_supply).
+// Package sysfs provides stateless, privilege-free readers for Linux /sys and
+// /proc hardware telemetry (hwmon, thermal_zone, nvme, drm, power_supply, mdraid).
 // Missing or unsupported subsystems return empty slices or nil pointers rather than 0.
 package sysfs
 
 import (
+	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,7 +13,11 @@ import (
 	"strings"
 )
 
-const defaultRoot = "/sys/class"
+const (
+	defaultRoot       = "/sys/class"
+	maxSysfsReadBytes = 64 << 10
+	maxGPUPowerUW     = 5_000_000_000 // 5000 W sanity bound
+)
 
 func resolveRoot(root string) string {
 	if root == "" {
@@ -20,8 +26,17 @@ func resolveRoot(root string) string {
 	return root
 }
 
+func readBounded(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxBytes))
+}
+
 func readTrim(path string) (string, bool) {
-	b, err := os.ReadFile(path)
+	b, err := readBounded(path, maxSysfsReadBytes)
 	if err != nil {
 		return "", false
 	}
@@ -123,6 +138,7 @@ func ReadNVMeDevices(root string) []NVMeDevice {
 		}
 		var tempC *float64
 		hwTemps, _ := filepath.Glob(filepath.Join(dir, "hwmon*", "temp1_input"))
+		sort.Strings(hwTemps)
 		if len(hwTemps) > 0 {
 			if milli, ok := readInt64(hwTemps[0]); ok && milli > -100000 && milli < 300000 {
 				v := float64(milli) / 1000.0
@@ -147,6 +163,7 @@ type DRMGPU struct {
 	MemUsedBytes  *uint64
 	MemTotalBytes *uint64
 	TempC         *float64
+	PowerW        *float64
 }
 
 // ReadDRMGPUs reads AMD/Intel/generic DRM GPU counters from root/drm.
@@ -175,14 +192,26 @@ func ReadDRMGPUs(root string) []DRMGPU {
 			v := uint64(total)
 			g.MemTotalBytes = &v
 		}
-		hwTemps, _ := filepath.Glob(filepath.Join(devDir, "hwmon", "hwmon*", "temp1_input"))
-		if len(hwTemps) > 0 {
-			if milli, ok := readInt64(hwTemps[0]); ok && milli > -100000 && milli < 300000 {
-				v := float64(milli) / 1000.0
-				g.TempC = &v
+		hwmons, _ := filepath.Glob(filepath.Join(devDir, "hwmon", "hwmon*"))
+		sort.Strings(hwmons)
+		for _, hw := range hwmons {
+			if g.TempC == nil {
+				if milli, ok := readInt64(filepath.Join(hw, "temp1_input")); ok && milli > -100000 && milli < 300000 {
+					v := float64(milli) / 1000.0
+					g.TempC = &v
+				}
+			}
+			if g.PowerW == nil {
+				for _, pf := range []string{"power1_average", "power1_input"} {
+					if uw, ok := readInt64(filepath.Join(hw, pf)); ok && uw >= 0 && uw <= maxGPUPowerUW {
+						w := math.Round(float64(uw)/1000.0) / 1000.0 // microwatts -> watts (mW precision)
+						g.PowerW = &w
+						break
+					}
+				}
 			}
 		}
-		if g.UtilPct != nil || g.MemTotalBytes != nil || g.TempC != nil {
+		if g.UtilPct != nil || g.MemTotalBytes != nil || g.TempC != nil || g.PowerW != nil {
 			out = append(out, g)
 		}
 	}

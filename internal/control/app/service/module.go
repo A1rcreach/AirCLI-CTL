@@ -21,6 +21,7 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -28,7 +29,7 @@ import (
 // the pending changes it finishes.
 type Repo interface {
 	port.ServiceRepo
-	port.ComposeRepo
+	port.ConfigVersionRepo
 	port.PendingRepo
 	port.EventRepo
 	// GetSecret reads the current version of a credential's secret
@@ -55,6 +56,10 @@ type Machine interface {
 	Object(ctx context.Context, p api.StateObjectParams) (api.StateObjectResult, error)
 	Process(ctx context.Context, p api.StateProcessParams) (api.ProcessSnapshot, error)
 	Ext(ctx context.Context, p api.ExtCall) (api.ExtAnswer, error)
+	// Runtimes is the live host-capability probe (state.runtimes); used to
+	// RequireReady before service-scope extensions and lifecycle acts that
+	// need the service's runtime engine on the target server.
+	Runtimes(ctx context.Context) (api.RuntimeListResult, error)
 	// Host is the host agent's fixed layout (state.host; the Machine may
 	// keep it).
 	Host(ctx context.Context) (api.StateHostResult, error)
@@ -131,27 +136,27 @@ func (m *Module) Ops() []module.OpDef {
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return append([]module.OpDef{
 		module.Typed(module.OpDef{Op: api.OpServiceCreate, Meta: auth, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.createResource)}, m.create),
-		module.Typed(module.OpDef{Op: api.OpServiceRedeliver, Meta: internal, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.redeliverResource)}, m.redeliverOne),
+		module.Typed(module.OpDef{Op: api.OpServiceRedeliver, Meta: internal, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.redeliverResource), HostCap: module.TypedHostCap(m.redeliverRuntimeHostCap)}, m.redeliverOne),
 		module.Typed(module.OpDef{Op: api.OpServiceDiscoverySync, Meta: internal, Effect: w, Confirm: standard, Resource: one}, m.syncDiscovered),
 		module.Typed(module.OpDef{Op: api.OpServiceUpdate, Meta: auth, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.updateResource)}, m.update),
 		module.Typed(module.OpDef{Op: api.OpServiceDesiredStateSet, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.setDesired),
 		module.Typed(module.OpDef{Op: api.OpServiceDelete, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.delete),
-		module.Typed(module.OpDef{Op: api.OpServiceInstall, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.install),
-		module.Typed(module.OpDef{Op: api.OpServiceStart, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceStart)),
-		module.Typed(module.OpDef{Op: api.OpServiceStop, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceStop)),
-		module.Typed(module.OpDef{Op: api.OpServiceRestart, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceRestart)),
-		module.Typed(module.OpDef{Op: api.OpServiceReload, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceReload)),
-		module.Typed(module.OpDef{Op: api.OpServiceEnable, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceEnable)),
-		module.Typed(module.OpDef{Op: api.OpServiceDisable, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceDisable)),
-		module.Typed(module.OpDef{Op: api.OpServiceUninstall, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.uninstall),
-		module.Typed(module.OpDef{Op: api.OpServiceBackup, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.backup),
-		module.Typed(module.OpDef{Op: api.OpServiceList, Meta: auth, Effect: r, Resource: none, Items: m.serviceItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpServiceInstall, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.installRuntimeHostCap}, m.install),
+		module.Typed(module.OpDef{Op: api.OpServiceStart, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceStart)),
+		module.Typed(module.OpDef{Op: api.OpServiceStop, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceStop)),
+		module.Typed(module.OpDef{Op: api.OpServiceRestart, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceRestart)),
+		module.Typed(module.OpDef{Op: api.OpServiceReload, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceReload)),
+		module.Typed(module.OpDef{Op: api.OpServiceEnable, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceEnable)),
+		module.Typed(module.OpDef{Op: api.OpServiceDisable, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceDisable)),
+		module.Typed(module.OpDef{Op: api.OpServiceUninstall, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.uninstall),
+		module.Typed(module.OpDef{Op: api.OpServiceBackup, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.backupRuntimeHostCap}, m.backup),
+		module.Typed(module.OpDef{Op: api.OpServiceList, Meta: auth, Effect: r, Resource: none, ListFilter: m.serviceItems()}, m.list),
 		module.Typed(module.OpDef{Op: api.OpServiceShow, Meta: auth, Effect: r, Resource: one, Fields: []string{"id", "info", "spec", "monitor", "plain", "grants", "artifact_digest", "stale", "expected"}}, m.show),
 		module.Typed(module.OpDef{Op: api.OpServiceExport, Meta: auth, Effect: r, Resource: one}, m.export),
 		module.Typed(module.OpDef{Op: api.OpServiceStatus, Meta: auth, Effect: r, Resource: one}, m.status),
 		module.Typed(module.OpDef{Op: api.OpServiceLogs, Meta: auth, Effect: r, Resource: one}, m.logs),
 		module.Typed(module.OpDef{Op: api.OpServiceStats, Meta: auth, Effect: r, Resource: one}, m.stats),
-		module.Typed(module.OpDef{Op: api.OpServiceCandidates, Meta: explicit, Effect: r, Resource: none, Items: m.candidateItems()}, m.candidates),
+		module.Typed(module.OpDef{Op: api.OpServiceCandidates, Meta: explicit, Effect: r, Resource: none, ListFilter: m.candidateItems()}, m.candidates),
 		module.Typed(module.OpDef{Op: api.OpServiceBuiltinList, Meta: auth, Effect: r, Resource: none}, m.builtinList),
 		module.Typed(module.OpDef{Op: api.OpServiceUnit, Meta: auth, Effect: r, Resource: one}, m.unit),
 		module.Typed(module.OpDef{Op: api.OpServiceAdopt, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.adopt),
@@ -160,13 +165,18 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpServiceRunAsRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.revoke(svc.GrantRunAs)),
 		module.Typed(module.OpDef{Op: api.OpServiceSandboxGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.grantSandbox),
 		module.Typed(module.OpDef{Op: api.OpServiceSandboxRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.revoke(svc.GrantSandbox)),
-		module.Typed(module.OpDef{Op: api.OpSystemStatus, Meta: auth, Effect: r, Resource: none, Items: m.statusItems()}, m.statusAll),
-		module.Typed(module.OpDef{Op: api.OpServiceRestore, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.restore),
+		module.Typed(module.OpDef{Op: api.OpSystemStatus, Meta: auth, Effect: r, Resource: none, ListFilter: m.statusItems()}, m.statusAll),
+		module.Typed(module.OpDef{Op: api.OpServiceRestore, Meta: auth, Effect: w, Confirm: critical, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.restore),
 		module.Typed(module.OpDef{Op: api.OpServiceTemplateList, Meta: auth, Effect: r, Resource: none}, m.templateList),
 		module.Typed(module.OpDef{Op: api.OpServiceComposeHistory, Meta: auth, Effect: r, Resource: one}, m.composeHistory),
 		module.Typed(module.OpDef{Op: api.OpServiceComposeShow, Meta: auth, Effect: r, Resource: one}, m.composeShow),
-		module.Typed(module.OpDef{Op: api.OpServiceComposeImport, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.composeImport),
-		module.Typed(module.OpDef{Op: api.OpServiceComposeSet, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.composeSet),
+		module.Typed(module.OpDef{Op: api.OpServiceComposeImport, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: module.RequireHostCap(runtimes.Docker)}, m.composeImport),
+		module.Typed(module.OpDef{Op: api.OpServiceComposePreview, Meta: auth, Effect: r, Resource: one}, m.composePreview),
+		module.Typed(module.OpDef{Op: api.OpServiceComposeSet, Meta: auth, Effect: w, Confirm: critical, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.composeSet),
+		module.Typed(module.OpDef{Op: api.OpServiceUnitHistory, Meta: auth, Effect: r, Resource: one}, m.unitHistory),
+		module.Typed(module.OpDef{Op: api.OpServiceUnitShow, Meta: auth, Effect: r, Resource: one}, m.unitShow),
+		module.Typed(module.OpDef{Op: api.OpServiceUnitPreview, Meta: auth, Effect: r, Resource: one}, m.unitPreview),
+		module.Typed(module.OpDef{Op: api.OpServiceUnitApply, Meta: auth, Effect: w, Confirm: critical, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.unitApply),
 	}, m.extOps()...)
 }
 
@@ -191,7 +201,15 @@ func targetName(params any) string {
 		return p.Name
 	case *api.ExecParams:
 		return p.Name
-	case *api.ComposeShowParams:
+	case *api.ServiceConfigHistoryParams:
+		return p.Name
+	case *api.ServiceConfigShowParams:
+		return p.Name
+	case *api.ComposePreviewParams:
+		return p.Name
+	case *api.UnitPreviewParams:
+		return p.Name
+	case *api.UnitApplyParams:
 		return p.Name
 	case *api.ServiceBackupParams:
 		return p.Name
@@ -486,11 +504,13 @@ func (m *Module) loadServiceFacts(ctx context.Context, infos []api.ServiceInfo) 
 	return m.ServiceFacts(ctx, names)
 }
 
-func (m *Module) candidateItems() *module.ListItems {
-	return &module.ListItems{
-		Op:     api.OpServiceShow,
-		Kind:   module.Service,
-		NoOpen: true,
+func (m *Module) candidateItems() *module.ListFilter {
+	return &module.ListFilter{
+		ItemScope: module.ItemScope{
+			Op:     api.OpServiceShow,
+			Kind:   module.Service,
+			NoOpen: true,
+		},
 		Names: func(res any) []string {
 			r, _ := res.(api.CandidatesResult)
 			var names []string
@@ -527,7 +547,7 @@ func (m *Module) candidateItems() *module.ListItems {
 	}
 }
 
-func (m *Module) serviceItems() *module.ListItems {
+func (m *Module) serviceItems() *module.ListFilter {
 	return module.FieldItemsWithFacts(
 		api.OpServiceShow,
 		module.Service,
@@ -541,7 +561,7 @@ func (m *Module) serviceItems() *module.ListItems {
 	)
 }
 
-func (m *Module) statusItems() *module.ListItems {
+func (m *Module) statusItems() *module.ListFilter {
 	return module.FieldItemsWithFacts(
 		api.OpServiceShow,
 		module.Service,

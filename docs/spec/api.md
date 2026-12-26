@@ -90,7 +90,7 @@
 | `state.object` | internal |  | `{ref}` |
 | `state.owned` | internal |  | `{}` |
 | `state.process` | internal |  | `{process, env}` |
-| `state.restore.stream` | internal | 本地写 流式 | `{source_kind, service_name, mounts, create}` |
+| `state.restore.stream` | internal | 写（journal） 流式 | `{source_kind, service_name, mounts, create}` |
 | `state.roots` | internal |  | `{}` |
 | `state.runtimes` | internal |  | `{}` |
 | `state.service` | internal |  | `{names, artifacts}` |
@@ -177,7 +177,11 @@
 | `cert.remote_cli.revoke` | authorized | 写 | `{name, reason}` |
 | `cert.renew` | internal | 写 | `{name}` |
 | `cert.show` | authorized |  | `{name}` |
-| `gateway.apply` | authorized | 写 | `{}` |
+| `gateway.apply` | authorized | 写 | `{expect_revision, expect_sha256, note}` |
+| `gateway.history` | authorized |  | `{before_revision, limit}` |
+| `gateway.preview` | authorized |  | `{sites, rollback_revision}` |
+| `gateway.rollback` | authorized | 写 | `{target_revision, expect_revision, expect_sha256, note}` |
+| `gateway.show` | authorized |  | `{revision}` |
 | `gateway.site.delete` | authorized | 写 | `{name}` |
 | `gateway.site.list` | authorized |  | `{}` |
 | `gateway.site.set` | authorized | 写 | `{site}` |
@@ -230,6 +234,7 @@
 | `node.desired.get` | internal |  | `{node_id}` |
 | `node.desired.submit` | authorized | 写 | `{node_id, intents_json, ttl_sec}` |
 | `node.enroll` | authorized | 写 敏感 | `{hub_endpoint, ca_fingerprint, token, name, labels}` |
+| `node.host_capabilities.report` | internal | 写 | `{node_id, host_capabilities_json}` |
 | `node.hub.disable` | authorized | 写 | `{}` |
 | `node.hub.enable` | authorized | 写 | `{heartbeat_sec, offline_sec, listen}` |
 | `node.hub.status` | authorized |  | `{}` |
@@ -246,9 +251,9 @@
 | `node.revoke` | authorized | 写 | `{id}` |
 | `node.session.backup.grant` | internal | 敏感 | `{node_id, run_id, kind}` |
 | `node.session.backup.report` | internal | 写 | `{node_id, run_id, kind, phase, relay_token, snapshot_id, object_key, manifest_key, header_sha256, payload_sha256, manifest_sha256, prev_manifest_sha256, ciphertext_sha256, ciphertext_bytes, error_code, error_detail}` |
-| `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation, capabilities}` |
+| `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation}` |
 | `node.session.notify.report` | internal | 写 | `{node_id, spoke_epoch, hub_epoch, snapshot_id, snapshot_done, is_snapshot, lag_estimate, states, events, overflow}` |
-| `node.session.work.report` | internal | 写 | `{node_id, work_id, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
+| `node.session.work.report` | internal | 写 | `{node_id, work_id, job_id, kind, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
 | `node.show` | authorized |  | `{id}` |
 | `node.sync.cancel` | authorized | 写 | `{id}` |
 | `node.sync.create` | authorized | 写 | `{source_node_id, targets, objects, conflict}` |
@@ -262,12 +267,12 @@
 | `node.token.create` | authorized | 写 | `{kind, label, expires_in, uses}` |
 | `node.token.list` | authorized |  | `{}` |
 | `node.token.revoke` | authorized | 写 | `{id}` |
-| `notify.channel.create` | authorized | 写 敏感 | `{name, kind, disabled, url, locale, headers, payload_template, signing_secret, config, secret}` |
+| `notify.channel.create` | authorized | 写 敏感 | `{name, kind, disabled, config, secret}` |
 | `notify.channel.delete` | authorized | 写 | `{id}` |
 | `notify.channel.get` | authorized |  | `{id}` |
 | `notify.channel.list` | authorized |  | `{}` |
 | `notify.channel.test` | authorized | 写 | `{id}` |
-| `notify.channel.update` | authorized | 写 敏感 | `{id, name, state, url, locale, headers, payload_template, signing_secret, config, secret}` |
+| `notify.channel.update` | authorized | 写 敏感 | `{id, name, state, config, secret}` |
 | `notify.count` | self |  | `{}` |
 | `notify.delivery.discard` | authorized | 写 | `{ids, reason}` |
 | `notify.delivery.get` | authorized |  | `{id}` |
@@ -324,10 +329,11 @@
 | `service.backup` | authorized | 写 | `{name, policy_id, mounts}` |
 | `service.builtin.list` | authorized |  | `{}` |
 | `service.candidates` | authorized |  | `{}` |
-| `service.compose.history` | authorized |  | `{name}` |
+| `service.compose.history` | authorized |  | `{name, path, before_revision, limit}` |
 | `service.compose.import` | authorized | 写 | `{name, note}` |
-| `service.compose.set` | authorized | 写 | `{name, path, text, expect_version, note}` |
-| `service.compose.show` | authorized |  | `{name, version}` |
+| `service.compose.preview` | authorized |  | `{name, path, text}` |
+| `service.compose.set` | authorized | 写 | `{name, path, text, expect_revision, expect_sha256, note}` |
+| `service.compose.show` | authorized |  | `{name, revision}` |
 | `service.create` | authorized | 写 | `{name, home, group, description, runtime, listen_ports, desired, depends_on, monitor}` |
 | `service.delete` | authorized | 写 | `{name}` |
 | `service.desired_state.set` | authorized | 写 | `{name, desired}` |
@@ -387,6 +393,10 @@
 | `service.template.list` | authorized |  | `{}` |
 | `service.uninstall` | authorized | 写 | `{name, restart}` |
 | `service.unit` | authorized |  | `{name}` |
+| `service.unit.apply` | authorized | 写 | `{name, expect_revision, expect_sha256, note}` |
+| `service.unit.history` | authorized |  | `{name, path, before_revision, limit}` |
+| `service.unit.preview` | authorized |  | `{name, spec, rollback_revision}` |
+| `service.unit.show` | authorized |  | `{name, revision}` |
 | `service.update` | authorized | 写 | `{spec, monitor, revision}` |
 | `setting.catalog` | self |  | `{digest}` |
 | `setting.lock.clear` | authorized | 写 | `{key}` |
@@ -543,4 +553,4 @@
   - 写 `<target>.key` 与 `<target>.crt`：各自 `.tmp`（独占创建、fsync）后原子 rename，再 fsync 目录；目录 0700、文件 0600，属控制服务账号（主机代理配置 `web.delegate_user`）。
   - 回复：两个文件的路径与叶子证书 DER 的 sha256；控制服务核对它等于自己算的指纹。
   - 错误：目标不在根下或名字不合规、链与引用不符 `AIR-INVALID`；引用的私钥不存在、根目录的上级（控制服务的运行目录）不存在 `AIR-NOT-FOUND`；没有配置 `placement` `AIR-UNSUPPORTED`。
-- `system.cert.prune {keep: [target…]}` → `{removed: [path…]}`：删除落位根目录下目标不在 `keep` 里的 `.crt`/`.key` 和所有残留 `.tmp`；根目录不存在时返回空列表。主机代理不做别的引用检查。
+- `system.cert.prune {keep: [genDir…]}` → `{removed: [path…]}`：按精确代次目录（`<target>.gen-<fp[:12]>`）保留，删除落位根目录下不在 `keep` 里的历史代次目录（含明文私钥）和所有残留 `.tmp`；根目录不存在时返回空列表。主机代理不做别的引用检查。

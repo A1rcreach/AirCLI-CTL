@@ -27,3 +27,8 @@ func (t *txn) PutACMEAccount(a port.ACMEAccount) error {
 		ON CONFLICT(directory) DO UPDATE SET kid=excluded.kid, sealed=excluded.sealed, created_at=excluded.created_at`, a.Directory, a.KID, a.Sealed, a.CreatedAt)
 	return err
 }
+
+func (t *txn) DeleteACMEAccount(dir string) error {
+	_, err := t.tx.Exec(`DELETE FROM acme_accounts WHERE directory=?`, dir)
+	return err
+}

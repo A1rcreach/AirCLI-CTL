@@ -10,6 +10,7 @@ import (
 // adapter creates. Regenerate it with:
 // AIRCTL_WRITE_DOC=1 go test ./internal/control/adapter/sqlite -run TestSchemaDocMatchesDDL
 func TestSchemaDocMatchesDDL(t *testing.T) {
+	t.Parallel()
 	const doc = "../../../../docs/spec/schema.md"
 	want := "```sql\n" + schema + "\n```\n"
 	raw, err := os.ReadFile(doc)

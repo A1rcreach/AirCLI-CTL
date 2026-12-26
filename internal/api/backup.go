@@ -61,7 +61,7 @@ type BackupTargetCreateParams struct {
 	NetworkScope      string          `json:"network_scope" audit:"keep"`
 	ConditionalCreate string          `json:"conditional_create" audit:"keep"`
 	RetentionLock     json.RawMessage `json:"retention_lock" audit:"keep"`
-	Enabled           bool            `json:"enabled" audit:"keep"`
+	Enabled           *bool           `json:"enabled" audit:"keep"`
 }
 
 // BackupTargetUpdateParams updates an existing backup target.
@@ -75,7 +75,7 @@ type BackupTargetUpdateParams struct {
 	NetworkScope      string          `json:"network_scope" audit:"keep"`
 	ConditionalCreate string          `json:"conditional_create" audit:"keep"`
 	RetentionLock     json.RawMessage `json:"retention_lock" audit:"keep"`
-	Enabled           bool            `json:"enabled" audit:"keep"`
+	Enabled           *bool           `json:"enabled" audit:"keep"`
 }
 
 // BackupTargetProbeResult summarizes a synchronous target connectivity probe.

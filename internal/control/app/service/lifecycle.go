@@ -178,7 +178,8 @@ func (m *Module) install(c module.TypedCall[api.NameParams]) (any, error) {
 	next.ArtifactDigest = art.Digest
 	next.Delivered = delivered
 	next.Spec.Desired.State, next.Spec.Desired.Enabled = svc.RunRunning, svc.Bool(true)
-	st, err := m.put(c.Call, next, rec.Revision, event{api.EventServiceInstalled, name, art.Unit}, nil,
+	cv := m.sanitizedUnitVersion(name, art.Unit, art.Text, api.ConfigSourceInstall, c.Caller.User, "")
+	st, err := m.putWithVersion(c.Call, next, rec.Revision, nil, &cv, nil, "", event{api.EventServiceInstalled, name, art.Unit}, nil,
 		[]api.Step{dropin, {Intent: api.IntentServiceEnable, Target: name}, {Intent: run, Target: name}})
 	if err != nil {
 		return nil, err

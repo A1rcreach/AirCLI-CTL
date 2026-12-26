@@ -30,8 +30,10 @@ type Promised interface {
 	// Outcomes are the event kinds reporting the work's outcome; their
 	// data is the receipt's operation id.
 	Outcomes(work json.RawMessage) []string
-	// Interrupted reports work a crash stopped after its receipt.
-	Interrupted(ctx context.Context, work json.RawMessage, receipt string)
+	// Interrupted reports work a crash stopped after its receipt. Returning a
+	// non-nil error leaves the promise unsettled so recovery never silently
+	// swallows persistence/read failures.
+	Interrupted(ctx context.Context, work json.RawMessage, receipt string) error
 }
 
 // promise is the plan of a PromiseType operation.
@@ -51,13 +53,16 @@ func Promise(ctx context.Context, j journal.Scope[struct{}], receipt *journal.Op
 	return j.Begin(ctx, PromiseType, subject, uid, promise{Receipt: receipt.ID(), Owner: owner, Work: raw}, nil)
 }
 
-// Keep is the Then of a receipt: the work, then the promise closes. A
-// failed commit leaves it to recovery, which finds the outcome reported
-// and reports nothing again.
-func Keep(promised *journal.Op, op string, work func(ctx context.Context)) func(ctx context.Context) {
+// Keep is the Then of a receipt: the work, then the promise closes only
+// when work durably persisted its outcome (returned nil). If work fails
+// to persist its outcome or Commit fails, the promise stays open so crash
+// recovery settles it.
+func Keep(promised *journal.Op, op string, work func(ctx context.Context) error) func(ctx context.Context) {
 	return func(ctx context.Context) {
 		journal.Crashpoint(op, AfterReceipt)
-		work(ctx)
+		if err := work(ctx); err != nil {
+			return
+		}
 		_ = promised.Commit(ctx)
 	}
 }
@@ -90,8 +95,7 @@ func (p Promises) settle(ctx context.Context, op port.Operation) error {
 	if err != nil || receipt.State != journal.Committed || p.reported(ctx, pr.Receipt, owner.Outcomes(pr.Work)) {
 		return nil
 	}
-	owner.Interrupted(ctx, pr.Work, pr.Receipt)
-	return nil
+	return owner.Interrupted(ctx, pr.Work, pr.Receipt)
 }
 
 // reported tells whether an outcome event of receipt opID is recorded.

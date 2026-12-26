@@ -18,7 +18,7 @@ import (
 // grants, sshd, removals and the multi-node trust and placement
 // operations. Every other write is click-confirmed.
 var highRisk = []string{
-	"cert.delete", "cert.channel.revoke", "cert.remote_cli.revoke", "gateway.apply", "gateway.site.delete",
+	"cert.delete", "cert.channel.revoke", "cert.remote_cli.revoke", "gateway.apply", "gateway.rollback", "gateway.site.delete",
 	"group.delete", "group.member.remove",
 	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.unbind",
 	"identity.group.delete",
@@ -29,7 +29,7 @@ var highRisk = []string{
 	"runtime.ext.docker.engine.set", "runtime.ext.docker.image.prune", "runtime.ext.docker.image.remove", "runtime.ext.docker.volume.remove",
 	"secret.delete", "secret.prune",
 	"service.adopt", "service.compose.set", "service.delete", "service.ext.docker.exec", "service.ext.docker.purge", "service.ext.kube.rollout.undo", "service.restore",
-	"service.run_as.grant", "service.run_as.revoke", "service.sandbox.grant", "service.sandbox.revoke",
+	"service.run_as.grant", "service.run_as.revoke", "service.sandbox.grant", "service.sandbox.revoke", "service.unit.apply",
 	"setting.lock.clear", "setting.lock.set", "setting.system.set",
 	"sshd.set", "sshkey.revoke",
 	"sso.account.delete", "sso.key.rotate", "sso.oidc.client.create", "sso.oidc.client.delete", "sso.oidc.key.rotate",

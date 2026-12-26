@@ -69,7 +69,11 @@ func TestAuditChainDetectsTampering(t *testing.T) {
 		var bad int64
 		db.Read(ctx, func(tx port.Tx) error {
 			all, err := tx.AllAudit()
-			bad, _ = audit.Verify(all)
+			var ok bool
+			bad, _, ok = audit.Verify(all)
+			if !ok && bad == 0 {
+				bad = -1 // broken at seq 0 must not look intact
+			}
 			return err
 		})
 		return bad
@@ -109,7 +113,7 @@ func TestDaemonSchemaTables(t *testing.T) {
 		}
 		got = append(got, n)
 	}
-	want := "events,exec_log,fs_items,fs_scans,meta,operations,owned,services"
+	want := "events,exec_log,fs_items,fs_scans,meta,operations,outbox,owned,services,task_outcomes"
 	if g := strings.Join(got, ","); g != want {
 		t.Fatalf("daemon tables %s, want %s", g, want)
 	}

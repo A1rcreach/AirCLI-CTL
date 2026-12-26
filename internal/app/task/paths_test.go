@@ -20,9 +20,6 @@ func TestTaskPaths(t *testing.T) {
 	if got := m.logPath("op1"); got != path.Join(m.taskDir("op1"), "log") {
 		t.Fatalf("log %q", got)
 	}
-	if got := m.endPath("op1"); got != path.Join(m.taskDir("op1"), "end") {
-		t.Fatalf("end %q", got)
-	}
 }
 
 func TestPromisedOutcomes(t *testing.T) {

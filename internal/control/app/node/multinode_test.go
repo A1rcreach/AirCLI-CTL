@@ -219,7 +219,15 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 	if err := hub.RelayRestore(context.Background(), job2.ID); err != nil {
 		t.Fatal(err)
 	}
-	show2, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job2.ID})
+	deadline := time.Now().Add(2 * time.Second)
+	var show2 any
+	for {
+		show2, _ = call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job2.ID})
+		if show2.(api.NodeRestoreJob).Phase == "failed" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	if show2.(api.NodeRestoreJob).Phase != "failed" {
 		t.Fatalf("want failed %+v", show2)
 	}
@@ -439,6 +447,12 @@ func TestFlushConfirmHubRejectDoesNotBlockSessionOrOthers(t *testing.T) {
 		t.Fatalf("want okID staged got %+v", showOK)
 	}
 
+	// Detach tunnels before creating fresh so no background RelayRestore can race to stage fresh.
+	srcTun.Close()
+	dstTun.Close()
+	hub.Registry().Unregister(srcID, srcTun)
+	hub.Registry().Unregister(dstID, dstTun)
+
 	// Queue: temporary reject (confirm before stage on a fresh job) + confirm for staged okID + permanent NotFound.
 	fresh, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
 		SourceNodeID: srcID, TargetNodeID: dstID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
@@ -548,7 +562,7 @@ func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
 func peerWorkReportConfirm(t *testing.T, hub *nodemod.Module, nodeID, jobID string, ok bool, errMsg string) error {
 	t.Helper()
 	_, err := hub.SessionCall(context.Background(), nodeID, api.OpNodeWorkReport, &api.NodeWorkReportParams{
-		NodeID: nodeID, WorkID: jobID + ":confirm:" + nodeID, OK: ok, Error: errMsg,
+		NodeID: nodeID, JobID: jobID, Kind: string(dn.WorkRestoreConfirm), OK: ok, Error: errMsg,
 	})
 	return err
 }
@@ -620,6 +634,11 @@ func (p *inprocTestPeer) InventoryReport(ctx context.Context, params api.NodeInv
 	return err
 }
 
+func (p *inprocTestPeer) HostCapabilitiesReport(ctx context.Context, params api.NodeHostCapabilitiesReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeHostCapabilitiesReport, &params)
+	return err
+}
+
 func (p *inprocTestPeer) NotifyReport(ctx context.Context, params api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error) {
 	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeNotifyReport, &params)
 	if err != nil {
@@ -663,6 +682,7 @@ func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {
 		})
 	}
 	local.PushInventory(context.Background(), peer, nodeID)
+	_ = local.PushHostCapabilities(context.Background(), peer, nodeID)
 	hb, err := peer.Heartbeat(context.Background(), api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: applied})
 	if err != nil {
 		return err

@@ -128,7 +128,11 @@ type Node struct {
 	PendingGen    int64
 	InventoryJSON string
 	InventoryAsOf int64
-	Capabilities  []string
+	// HostCapabilitiesJSON is the hub cache of observed host capabilities
+	// (runtime engines and later host-level agents). HostCapabilitiesAsOf
+	// is the observation time; the node remains authoritative via live probe.
+	HostCapabilitiesJSON string
+	HostCapabilitiesAsOf int64
 }
 
 // JoinToken is a hub-issued enrollment secret (hashed at rest).
@@ -238,7 +242,6 @@ const (
 	MaxLabelKeyLen      = 63
 	MaxLabelValLen      = 253
 	MaxNameLen          = 64
-	MaxCapabilities     = 64
 )
 
 // HashToken returns the at-rest hash of a join token secret.

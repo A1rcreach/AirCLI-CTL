@@ -13,13 +13,21 @@ type itemsModule struct{ defs []module.OpDef }
 func (itemsModule) Name() string          { return "items-probe" }
 func (m itemsModule) Ops() []module.OpDef { return m.defs }
 
-func probeDef(op api.Op, items *module.ListItems) module.OpDef {
-	return module.OpDef{Op: op, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource,
-		Items: items, Handler: func(*module.Call) (any, error) { return nil, nil }}
+func probeDef(op api.Op, lf *module.ListFilter, sf *module.StreamFilter) module.OpDef {
+	return module.OpDef{
+		Op:           op,
+		Meta:         api.OpMeta{Mode: api.ModeAuthorized},
+		Effect:       module.Read,
+		Resource:     module.NoResource,
+		ListFilter:   lf,
+		StreamFilter: sf,
+		Handler:      func(*module.Call) (any, error) { return nil, nil },
+	}
 }
 
-// TestItemsShapeGuard: stream Items declare ItemName only, list Items
-// declare Names and Keep; every other combination is refused at assembly.
+// TestItemsShapeGuard verifies orthogonality between ListFilter and
+// StreamFilter, plus I-13 fail-closed rejection of forwarded streaming ops
+// declaring StreamFilter.
 func TestItemsShapeGuard(t *testing.T) {
 	stream := module.StreamItems(api.OpNodeShow, module.Node, func(s api.NodeTelemetrySnapshot) string { return s.NodeID })
 	list := module.SliceItems(api.OpNodeShow, module.Node, func(s api.NodeTelemetrySnapshot) string { return s.NodeID })
@@ -29,15 +37,18 @@ func TestItemsShapeGuard(t *testing.T) {
 		def     module.OpDef
 		wantErr string
 	}{
-		{"stream with StreamItems", probeDef(api.OpNodeTelemetryStream, stream), ""},
-		{"stream without Items", probeDef(api.OpNodeTelemetryStream, nil), ""},
-		{"list with SliceItems", probeDef(api.OpNodeTelemetryLatest, list), ""},
-		{"list without Items", probeDef(api.OpNodeTelemetryLatest, nil), ""},
-		{"stream with list Items", probeDef(api.OpNodeTelemetryStream, list), "stream Items"},
-		{"list with stream Items", probeDef(api.OpNodeTelemetryLatest, stream), "list Items"},
-		{"stream Items missing ItemName", probeDef(api.OpNodeTelemetryStream, &module.ListItems{Op: api.OpNodeShow}), "stream Items"},
-		{"list Items missing Keep", probeDef(api.OpNodeTelemetryLatest, &module.ListItems{Op: api.OpNodeShow, Names: list.Names}), "list Items"},
-		{"list Items missing Names", probeDef(api.OpNodeTelemetryLatest, &module.ListItems{Op: api.OpNodeShow, Keep: list.Keep}), "list Items"},
+		{"hub stream with StreamFilter", probeDef(api.OpNodeTelemetryStream, nil, stream), ""},
+		{"hub stream without filter", probeDef(api.OpNodeTelemetryStream, nil, nil), ""},
+		{"forwarded stream without filter", probeDef(api.OpSystemEvents, nil, nil), ""},
+		{"list with ListFilter", probeDef(api.OpNodeTelemetryLatest, list, nil), ""},
+		{"list without filter", probeDef(api.OpNodeTelemetryLatest, nil, nil), ""},
+		{"both ListFilter and StreamFilter", probeDef(api.OpNodeTelemetryStream, list, stream), "cannot declare both"},
+		{"stream with ListFilter", probeDef(api.OpNodeTelemetryStream, list, nil), "stream op cannot declare ListFilter"},
+		{"non-stream with StreamFilter", probeDef(api.OpNodeTelemetryLatest, nil, stream), "non-stream op cannot declare StreamFilter"},
+		{"StreamFilter missing ItemName", probeDef(api.OpNodeTelemetryStream, nil, &module.StreamFilter{ItemScope: module.ItemScope{Op: api.OpNodeShow}}), "StreamFilter must declare ItemName"},
+		{"forwarded stream with StreamFilter (I-13)", probeDef(api.OpSystemEvents, nil, stream), "forwarded stream op cannot declare StreamFilter"},
+		{"ListFilter missing Keep", probeDef(api.OpNodeTelemetryLatest, &module.ListFilter{ItemScope: module.ItemScope{Op: api.OpNodeShow}, Names: list.Names}, nil), "ListFilter must declare Names and Keep"},
+		{"ListFilter missing Names", probeDef(api.OpNodeTelemetryLatest, &module.ListFilter{ItemScope: module.ItemScope{Op: api.OpNodeShow}, Keep: list.Keep}, nil), "ListFilter must declare Names and Keep"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Ops(itemsModule{[]module.OpDef{tc.def}})
@@ -60,16 +71,19 @@ func TestAssembledItemsShapesHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := 0
+	listCount, streamCount := 0, 0
 	for _, def := range app.Dispatcher.Ops {
-		if def.Items != nil {
-			n++
+		if def.ListFilter != nil {
+			listCount++
 		}
-		if err := checkItems(def); err != nil {
+		if def.StreamFilter != nil {
+			streamCount++
+		}
+		if err := checkItemFilters(def); err != nil {
 			t.Errorf("%s: %v", def.Op, err)
 		}
 	}
-	if n == 0 {
-		t.Fatal("no Items registered")
+	if listCount == 0 || streamCount == 0 {
+		t.Fatalf("expected both ListFilter (%d) and StreamFilter (%d) registered", listCount, streamCount)
 	}
 }

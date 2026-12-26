@@ -110,7 +110,9 @@ func (m *Module) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine
 	if err != nil {
 		return nil, err
 	}
-	if err := op.Undo(ctx, restore); err != nil {
+	// Undo replays LIFO: restore the drop-in first, then reload sshd so
+	// the running daemon matches the restored configuration.
+	if err := op.Undo(ctx, journal.NewStep(undoReload, reloadUndo{Unit: m.Unit}), restore); err != nil {
 		return nil, err
 	}
 	if err := m.Files.WriteFile(m.Sshd.DropInPath(), []byte(f.Content), 0o644, 0, 0); err != nil {
@@ -127,6 +129,28 @@ func (m *Module) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine
 	return []machine.Owned{machine.Wrote(machine.KindSshdFragment, m.Sshd.DropInPath(), "", []byte(f.Content))}, nil
 }
 
-// RegisterCompensators: the drop-in's undo is the journal's own file
-// restore.
-func (m *Module) RegisterCompensators(*journal.Journal) {}
+const undoReload = "sshd.reload"
+
+type reloadUndo struct {
+	Unit string `json:"unit"`
+}
+
+// RegisterCompensators registers the idempotent sshd reload compensator
+// executed after the drop-in file is restored on rollback.
+func (m *Module) RegisterCompensators(j *journal.Journal) {
+	journal.Compensate(j, undoReload, func(ctx context.Context, p reloadUndo) error {
+		unit := p.Unit
+		if unit == "" {
+			unit = m.Unit
+		}
+		st, err := m.Units.Status(ctx, unit)
+		if err != nil {
+			return err
+		}
+		if st.ActiveState != "active" {
+			return nil
+		}
+		_, err = m.Units.ReloadOrRestart(ctx, unit)
+		return err
+	})
+}

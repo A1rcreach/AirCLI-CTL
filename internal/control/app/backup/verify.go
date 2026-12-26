@@ -6,13 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"time"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 )
 
@@ -116,7 +116,7 @@ func (m *Module) fetchAndVerifyManifest(ctx context.Context, store port.BlobStor
 	if err != nil {
 		return port.ACBKManifest{}, fmt.Errorf("fetch manifest %s: %w", key, err)
 	}
-	mraw, err := io.ReadAll(io.LimitReader(mrc, 128*1024))
+	mraw, err := bounded.ReadAll(mrc, 128*1024)
 	_ = mrc.Close()
 	if err != nil {
 		return port.ACBKManifest{}, fmt.Errorf("read manifest %s: %w", key, err)
@@ -196,7 +196,7 @@ func (m *Module) verifyManifestChain(ctx context.Context, store port.BlobStore, 
 		if err != nil {
 			return fmt.Errorf("manifest chain broken: tombstone %s missing: %w", *pred.TombstoneKey, err)
 		}
-		traw, err := io.ReadAll(io.LimitReader(trc, 64*1024))
+		traw, err := bounded.ReadAll(trc, 64*1024)
 		_ = trc.Close()
 		if err != nil {
 			return fmt.Errorf("manifest chain broken: read tombstone %s: %w", *pred.TombstoneKey, err)

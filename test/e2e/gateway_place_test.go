@@ -64,13 +64,15 @@ func TestGatewayPlacesCertificates(t *testing.T) {
 	w.Must("alice", api.OpGatewaySiteSet, webSite(), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	files := placedFiles(t, w)
-	if len(files) != 2 || !strings.HasSuffix(files[0], ".crt") || !strings.HasSuffix(files[1], ".key") || !strings.HasPrefix(files[0], "web-") {
+	if len(files) != 1 || !strings.Contains(files[0], ".gen-") || !strings.HasPrefix(files[0], "web-") {
 		t.Fatalf("placed %v", files)
 	}
-	base := path.Join(world.PlacementRoot, strings.TrimSuffix(files[0], ".crt"))
+	genDir := path.Join(world.PlacementRoot, files[0])
+	targetName, _, _ := strings.Cut(files[0], ".gen-")
+	base := path.Join(world.PlacementRoot, targetName)
 	di, _ := w.Files.Stat(world.PlacementRoot)
-	key, ki, _ := w.Files.ReadFile(base+".key", 1<<20)
-	_, ci, _ := w.Files.ReadFile(base+".crt", 1<<20)
+	key, ki, _ := w.Files.ReadFile(path.Join(genDir, "tls.key"), 1<<20)
+	_, ci, _ := w.Files.ReadFile(path.Join(genDir, "tls.crt"), 1<<20)
 	if di.Mode != 0o700 || di.UID != w.CTLUser().UID || ki.Mode != 0o600 || ki.UID != w.CTLUser().UID || ci.Mode != 0o600 || ci.UID != w.CTLUser().UID {
 		t.Fatalf("modes dir %o/%d key %o/%d crt %o/%d", di.Mode, di.UID, ki.Mode, ki.UID, ci.Mode, ci.UID)
 	}
@@ -79,7 +81,7 @@ func TestGatewayPlacesCertificates(t *testing.T) {
 	if err != nil || !got.(*ecdsa.PrivateKey).Equal(k) {
 		t.Fatalf("placed key is not the imported one: %v", err)
 	}
-	if conf := caddyConfig(t, w); !strings.Contains(conf, "tls "+base+".crt "+base+".key") {
+	if conf := caddyConfig(t, w); !strings.Contains(conf, "tls "+path.Join(genDir, "tls.crt")+" "+path.Join(genDir, "tls.key")) {
 		t.Fatalf("caddy runs:\n%s", conf)
 	}
 	refs := placedRefs(t, w)
@@ -95,7 +97,7 @@ func TestGatewayPlacesCertificates(t *testing.T) {
 	importCert(t, w, "web", []string{"web.example.org"})
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
 	now := placedFiles(t, w)
-	if len(now) != 2 || now[0] == files[0] {
+	if len(now) != 1 || now[0] == files[0] {
 		t.Fatalf("after the replacement %v (was %v)", now, files)
 	}
 	if refs = placedRefs(t, w); len(refs) != 1 || refs[0].Previous.Target != base || refs[0].Current.Target == base {
@@ -147,7 +149,9 @@ func TestGatewayLoadFailureRollsBack(t *testing.T) {
 	if now := placedRefs(t, w); !slices.Equal(now, refs) {
 		t.Fatalf("placed refs changed: %+v", now)
 	}
-	if l := placedFiles(t, w); len(l) != 2 || path.Join(world.PlacementRoot, strings.TrimSuffix(l[0], ".crt")) != refs[0].Current.Target {
+	if l := placedFiles(t, w); len(l) != 1 {
+		t.Fatalf("placed %v", l)
+	} else if base, _, ok := strings.Cut(l[0], ".gen-"); !ok || path.Join(world.PlacementRoot, base) != refs[0].Current.Target {
 		t.Fatalf("placed %v", l)
 	}
 	if ctlEventCount(t, w, api.EventGatewayLoadFailed) != 1 || ctlEventCount(t, w, api.EventGatewayRolledBack) != 1 || ctlEventCount(t, w, api.EventGatewayRollbackFailed) != 0 {

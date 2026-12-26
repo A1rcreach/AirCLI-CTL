@@ -1,10 +1,13 @@
 package linkca_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -145,5 +148,122 @@ func TestRotateConcurrent(t *testing.T) {
 	}
 	if valid != 1 {
 		t.Fatalf("%d valid certificates", valid)
+	}
+}
+
+type failOnPathFiles struct {
+	*hostfake.Files
+	failPath string
+	failErr  error
+}
+
+func (f *failOnPathFiles) WriteFile(abs string, data []byte, mode uint32, uid, gid int) error {
+	if f.failErr != nil && abs == f.failPath {
+		return f.failErr
+	}
+	return f.Files.WriteFile(abs, data, mode, uid, gid)
+}
+
+func TestIssueSaveFailureRestoresPreviousBundle(t *testing.T) {
+	clk := &hostfake.Clock{}
+	clk.Set(time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC))
+	baseFS := hostfake.NewFiles("/secrets", "/aircreach/.airctl/secrets/channels")
+	fs := &failOnPathFiles{Files: baseFS}
+	ca := &linkca.CA{Creds: &hostfake.Creds{}, Files: fs, Clock: clk, IDs: ids.Random{Clock: clk}, Dir: "/secrets/linkca"}
+	if err := ca.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	bundlePath := "/aircreach/.airctl/secrets/channels/link.pem"
+	first, err := ca.Issue(api.ChannelCTL, bundlePath, 900, false, "")
+	if err != nil {
+		t.Fatalf("first Issue failed: %v", err)
+	}
+	origBytes, _, err := baseFS.ReadFile(bundlePath, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Inject failure when saving issued.json during second Issue.
+	fs.failPath = ca.IssuedPath()
+	fs.failErr = errors.New("injected issued.json write failure")
+	if _, err := ca.Issue(api.ChannelCTL, bundlePath, 900, false, ""); err == nil {
+		t.Fatal("expected second Issue to fail when save fails")
+	}
+
+	afterBytes, _, err := baseFS.ReadFile(bundlePath, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(origBytes, afterBytes) {
+		t.Fatal("bundle file was not restored byte-for-byte after save failure")
+	}
+	if !ca.Valid(api.ChannelCTL, first.Serial) {
+		t.Fatal("first serial should remain valid after failed second Issue")
+	}
+}
+
+type writeThenFailFiles struct {
+	*hostfake.Files
+	failPath string
+	failErr  error
+}
+
+// WriteFile persists the file and then reports a failure, mimicking
+// fsx.Dir.WriteFile failing on the directory fsync after the rename.
+func (f *writeThenFailFiles) WriteFile(abs string, data []byte, mode uint32, uid, gid int) error {
+	if err := f.Files.WriteFile(abs, data, mode, uid, gid); err != nil {
+		return err
+	}
+	if f.failErr != nil && abs == f.failPath {
+		return f.failErr
+	}
+	return nil
+}
+
+func TestIssueSaveSyncFailureAfterPersistKeepsNewBundle(t *testing.T) {
+	clk := &hostfake.Clock{}
+	clk.Set(time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC))
+	baseFS := hostfake.NewFiles("/secrets", "/aircreach/.airctl/secrets/channels")
+	fs := &writeThenFailFiles{Files: baseFS}
+	ca := &linkca.CA{Creds: &hostfake.Creds{}, Files: fs, Clock: clk, IDs: ids.Random{Clock: clk}, Dir: "/secrets/linkca"}
+	if err := ca.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	bundlePath := "/aircreach/.airctl/secrets/channels/link.pem"
+	first, err := ca.Issue(api.ChannelCTL, bundlePath, 900, false, "")
+	if err != nil {
+		t.Fatalf("first Issue failed: %v", err)
+	}
+	origBytes, _, err := baseFS.ReadFile(bundlePath, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fs.failPath = ca.IssuedPath()
+	fs.failErr = errors.New("injected issued.json directory sync failure")
+	second, err := ca.Issue(api.ChannelCTL, bundlePath, 900, false, "")
+	if err == nil || !strings.Contains(err.Error(), "injected issued.json directory sync failure") {
+		t.Fatalf("expected persisted-but-unsynced error, got %v (rec %+v)", err, second)
+	}
+	afterBytes, _, err := baseFS.ReadFile(bundlePath, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(origBytes, afterBytes) {
+		t.Fatal("new bundle was rolled back although issued.json already records the new certificate")
+	}
+	if ca.Valid(api.ChannelCTL, first.Serial) {
+		t.Fatal("first serial should be revoked by the persisted second record")
+	}
+	recs, err := ca.Records(api.ChannelCTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := recs[len(recs)-1]
+	if !ca.Valid(api.ChannelCTL, latest.Serial) {
+		t.Fatal("latest persisted serial should be valid")
+	}
+	if !bytes.Contains(afterBytes, []byte(latest.Cert)) {
+		t.Fatal("bundle on disk does not hold the certificate recorded in issued.json")
 	}
 }

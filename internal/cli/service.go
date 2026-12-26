@@ -435,6 +435,7 @@ func (e *env) serviceCmd() *cobra.Command {
 			var r api.UnitTextResult
 			return e.call(api.OpServiceUnit, api.NameParams{Name: a[0]}, &r, func() { fmt.Fprint(e.out, r.Text) })
 		}}
+	e.attachUnitVersionCommands(unit)
 	var ap api.ServiceAdoptParams
 	var adoptDry bool
 	var adoptContainer, adoptWorkload string

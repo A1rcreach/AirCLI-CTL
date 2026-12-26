@@ -1,7 +1,11 @@
 package backup
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -192,6 +196,88 @@ func TestRetentionMaxAgeDaysSemantics(t *testing.T) {
 	}
 	if len(dec.Delete) != 2 {
 		t.Fatalf("expected 2 old snapshots deleted, got %+v", dec.Delete)
+	}
+}
+
+func TestSharedCrossRepoRetentionVectors(t *testing.T) {
+	type item struct {
+		ID           string `json:"id"`
+		CreatedAtUTC string `json:"createdAtUTC"`
+	}
+	type vector struct {
+		Name       string          `json:"name"`
+		Policy     RetentionPolicy `json:"policy"`
+		Items      []item          `json:"items"`
+		WantKeep   []string        `json:"wantKeep"`
+		WantDelete []string        `json:"wantDelete"`
+	}
+	type fixtureFile struct {
+		Version int      `json:"version"`
+		NowUTC  string   `json:"nowUTC"`
+		TZ      string   `json:"tz"`
+		Vectors []vector `json:"vectors"`
+	}
+
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	fixturePath := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "..", "testdata", "cross-repo", "retention-evaluate-vectors.json"))
+	raw, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatalf("read shared fixture %s: %v", fixturePath, err)
+	}
+	var fix fixtureFile
+	if err := json.Unmarshal(raw, &fix); err != nil {
+		t.Fatalf("parse shared fixture: %v", err)
+	}
+	if fix.Version != 1 {
+		t.Fatalf("unsupported fixture version %d", fix.Version)
+	}
+	loc, err := time.LoadLocation(fix.TZ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := time.Parse(time.RFC3339, fix.NowUTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range fix.Vectors {
+		t.Run(tc.Name, func(t *testing.T) {
+			items := make([]Snapshot, 0, len(tc.Items))
+			for _, it := range tc.Items {
+				at, err := time.Parse(time.RFC3339, it.CreatedAtUTC)
+				if err != nil {
+					t.Fatalf("parse createdAtUTC %s: %v", it.ID, err)
+				}
+				items = append(items, Snapshot{ID: it.ID, CreatedAt: at.Unix()})
+			}
+			dec, err := Evaluate(items, now, tc.Policy, loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept := map[string]bool{}
+			for _, s := range dec.Keep {
+				kept[s.ID] = true
+			}
+			for _, id := range tc.WantKeep {
+				if !kept[id] {
+					t.Fatalf("expected %s kept, decision=%+v", id, dec)
+				}
+			}
+			deleted := map[string]bool{}
+			for _, s := range dec.Delete {
+				deleted[s.ID] = true
+			}
+			for _, id := range tc.WantDelete {
+				if !deleted[id] {
+					t.Fatalf("expected %s deleted, decision=%+v", id, dec)
+				}
+			}
+			if len(dec.Delete) != len(tc.WantDelete) {
+				t.Fatalf("want %d deletes, got %d (%+v)", len(tc.WantDelete), len(dec.Delete), dec.Delete)
+			}
+		})
 	}
 }
 

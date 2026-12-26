@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // Machine reads what the host agent has.
@@ -49,7 +50,7 @@ func (m *Module) Ops() []module.OpDef {
 	return append([]module.OpDef{
 		module.Typed(module.OpDef{Op: api.OpRuntimeList, Meta: auth, Effect: module.Read, Resource: sys}, m.list),
 		module.Typed(module.OpDef{Op: api.OpRuntimeStart, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sys}, m.start),
-		module.Typed(module.OpDef{Op: api.OpRuntimeDockerInventory, Meta: auth, Effect: module.Read, Resource: sys}, m.dockerInventory),
+		module.Typed(module.OpDef{Op: api.OpRuntimeDockerInventory, Meta: auth, Effect: module.Read, Resource: sys, HostCap: module.RequireHostCap(runtimes.Docker)}, m.dockerInventory),
 	}, m.extOps()...)
 }
 

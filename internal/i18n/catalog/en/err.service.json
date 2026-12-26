@@ -1,4 +1,5 @@
 {
+  "err.detail.config.unsupported_domain": "Unsupported configuration versioning domain {domain}",
   "err.detail.service.actual_state_changed_since_plan_made": "Actual state changed since plan {plan} was made (digest {digest}, now {now}); nothing was changed, run reconcile plan again",
   "err.detail.service.adopt_dry_run_first_send_back": "Adopt with dry_run first and send back its preview",
   "err.detail.service.adopt_needs_created_yet_installed_managed": "Adopt needs a created, not yet installed managed systemd service {service} (service create first)",
@@ -32,6 +33,7 @@
   "err.detail.service.compose_project_registered_adopted_aircreach_bri": "A compose project is registered or adopted: AirCreach does not bring projects up",
   "err.detail.service.compose_project_service_names_project": "A compose project service names its project only",
   "err.detail.service.compose_version": "Compose version {version}",
+  "err.detail.service.config_version_conflict": "Configuration version conflict for {target}: current revision is {version}, expected {expect}",
   "err.detail.service.container_adoption_names_docker_container": "A container adoption names a docker container",
   "err.detail.service.container_declares_run_identity_image_decides": "A container declares no run identity (its image decides)",
   "err.detail.service.container_env_secret": "Environment variable {name} looks like a secret; a container gets no secret through its environment",
@@ -245,7 +247,6 @@
   "err.detail.service.service_systemd_service_archive_service_director": "Service {service} is a systemd service: its archive is its service directory (no mounts)",
   "err.detail.service.service_unit_unit_change": "Service {service} has unit {unit}; the unit cannot change",
   "err.detail.service.service_units_whose_names_start_airctl": "Only.service units whose names do not start with “airctl” can be adopted",
-  "err.detail.service.spec_required": "A service spec is required",
   "err.detail.service.step_must_not_be_negative": "Step must not be negative",
   "err.detail.service.step_no_expect": "A service step carries no expect",
   "err.detail.service.stored_contract_unsafe": "The stored contract of {name} is unsafe; fix it with service update before using it",

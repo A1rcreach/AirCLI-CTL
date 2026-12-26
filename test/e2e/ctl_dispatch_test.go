@@ -32,7 +32,9 @@ type allowAdminRepo struct{}
 func (r allowAdminRepo) Read(_ context.Context, fn func(authz.Repo) error) error  { return fn(r) }
 func (r allowAdminRepo) Write(_ context.Context, fn func(authz.Repo) error) error { return fn(r) }
 func (allowAdminRepo) AuthzRevision() (int64, error)                              { return 1, nil }
-func (allowAdminRepo) Account(u string) (port.Account, error)                     { return port.Account{User: u}, nil }
+func (allowAdminRepo) Account(u string) (port.Account, bool, error) {
+	return port.Account{User: u}, true, nil
+}
 func (allowAdminRepo) GrantsOf(u string) ([]port.AccessGrant, error) {
 	if u == "alice" {
 		return []port.AccessGrant{{ID: "g-admin", Account: "alice", Source: port.GrantRole, Role: port.RoleAdmin}}, nil

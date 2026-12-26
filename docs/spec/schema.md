@@ -62,6 +62,15 @@ CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT N
   updated_at INTEGER NOT NULL);
 CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE task_outcomes(task_id TEXT PRIMARY KEY, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL);
+CREATE TABLE outbox(id TEXT PRIMARY KEY, topic TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','leased','sent','dead')),
+  attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 10,
+  next_attempt_at INTEGER NOT NULL DEFAULT 0, lease_token TEXT NOT NULL DEFAULT '',
+  lease_until INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX outbox_due ON outbox(state, next_attempt_at, lease_until, created_at);
 ```
 <!-- schema:daemon:end -->
 
@@ -76,7 +85,7 @@ spec JSON 里的期望状态：
 
 ## 控制服务库 `ctl.db`
 
-位置 `<root>/.airctl/data/control/ctl.db`（默认 `/aircreach/.airctl/data/control/ctl.db`），属主为控制服务账号、权限 `0600`，所在目录由 `admin install` 创建并作为控制服务 unit 唯一的 `ReadWritePaths`（`0700`），仅由控制服务打开。敏感凭据与业务 SSO 的 OIDC 签名私钥使用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存储（如 `sso_oidc_keys.sealed`、`sso_keys.priv_sealed`、`node_hub.node_key_sealed`、`node_platform_keys.priv_sealed`），附加认证数据绑定表名、主键与算法；会话、API 令牌、授权码与客户端密钥仅存储 SHA-256 摘要。`event_cursor` 记录控制服务读取主机代理发件箱的位置（经内部通道 `events.fetch` 长轮询取件）；`event_stream` 为合并后的事件流：主机代理的机器事件按原序号复制写入（`source='agent'`，`source_seq` 唯一，复制与游标推进在同一事务内完成以防重放重复），控制服务业务事件在业务提交后追加（`source='control'`）；`system.events` 与 `airctl events --follow` 均读取该表。DDL 定义于 `internal/control/adapter/sqlite/sqlite.go`。
+位置 `<root>/.airctl/data/control/ctl.db`（默认 `/aircreach/.airctl/data/control/ctl.db`），属主为控制服务账号、权限 `0600`，所在目录由 `admin install` 创建并作为控制服务 unit 唯一的 `ReadWritePaths`（`0700`），仅由控制服务打开。敏感凭据与业务 SSO 的 OIDC 签名私钥使用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存储（如 `sso_oidc_keys.sealed`、`sso_keys.priv_sealed`、`node_hub.node_key_sealed`、`node_platform_keys.priv_sealed`），附加认证数据绑定表名、行主键与用途（`port.Binding`，其中 `sso_oidc_keys` 用途取算法列 `alg`，其余列为固定用途字面量）；会话、API 令牌、授权码与客户端密钥仅存储 SHA-256 摘要。`event_cursor` 记录控制服务读取主机代理发件箱的位置（经内部通道 `events.fetch` 长轮询取件）；`event_stream` 为合并后的事件流：主机代理的机器事件按原序号复制写入（`source='agent'`，`source_seq` 唯一，复制与游标推进在同一事务内完成以防重放重复），控制服务业务事件在业务提交后追加（`source='control'`）；`system.events` 与 `airctl events --follow` 均读取该表。DDL 定义于 `internal/control/adapter/sqlite/sqlite.go`。
 
 <!-- schema:ctl:begin -->
 ```sql
@@ -189,17 +198,19 @@ CREATE TABLE service_grants(
   reason TEXT NOT NULL,
   granted_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE compose_versions(
-  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
-  version INTEGER NOT NULL CHECK(version > 0),
-  path TEXT NOT NULL,
+CREATE TABLE config_versions(
+  domain TEXT NOT NULL CHECK(domain IN ('compose','systemd_unit','gateway')),
+  target TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK(revision > 0),
+  path TEXT NOT NULL DEFAULT '',
   text TEXT NOT NULL,
   sha256 TEXT NOT NULL,
-  source TEXT NOT NULL CHECK(source IN ('import','set')),
+  source TEXT NOT NULL CHECK(source IN ('import','set','install','apply','rollback')),
   author TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
-  PRIMARY KEY(service, version));
+  PRIMARY KEY(domain, target, revision));
+CREATE INDEX config_versions_target_path ON config_versions(domain, target, path, revision DESC);
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,
@@ -518,7 +529,8 @@ CREATE TABLE nodes(
   pending_gen INTEGER NOT NULL DEFAULT 0,
   inventory_json TEXT NOT NULL DEFAULT '',
   inventory_as_of INTEGER NOT NULL DEFAULT 0,
-  capabilities TEXT NOT NULL DEFAULT '[]');
+  host_capabilities_json TEXT NOT NULL DEFAULT '',
+  host_capabilities_as_of INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE node_tokens(
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK(kind IN ('once','reusable')),
@@ -632,12 +644,16 @@ CREATE TABLE jit_grants(
   account TEXT NOT NULL,
   host_user TEXT NOT NULL,
   reason TEXT NOT NULL DEFAULT '',
-  state TEXT NOT NULL CHECK(state IN ('active','revoked','expired')),
+  state TEXT NOT NULL CHECK(state IN ('pending','active','revoking','revoked','expired')),
   ttl_seconds INTEGER NOT NULL,
   granted_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
-  revoked_at INTEGER NOT NULL DEFAULT 0);
+  revoked_at INTEGER NOT NULL DEFAULT 0,
+  session_id TEXT NOT NULL DEFAULT '',
+  binding_kind TEXT NOT NULL DEFAULT '',
+  binding_epoch TEXT NOT NULL DEFAULT '');
 CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
+CREATE INDEX jit_grants_session ON jit_grants(binding_kind, session_id, state);
 CREATE TABLE telemetry_rollup_1m(
   node_id TEXT NOT NULL,
   bucket_ts INTEGER NOT NULL,
@@ -811,6 +827,30 @@ CREATE TABLE backup_leases(
   run_id TEXT NOT NULL UNIQUE REFERENCES backup_runs(id) ON DELETE CASCADE,
   lease_token TEXT NOT NULL,
   leased_until INTEGER NOT NULL);
+CREATE TABLE monitor_firing_alerts(
+  alert_key TEXT PRIMARY KEY,
+  service_id TEXT NOT NULL,
+  service_name TEXT NOT NULL,
+  rule_json TEXT NOT NULL,
+  measure REAL NOT NULL,
+  since INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX monitor_firing_alerts_service ON monitor_firing_alerts(service_id);
+CREATE TABLE ctl_outbox(
+  id TEXT PRIMARY KEY,
+  topic TEXT NOT NULL,
+  dedupe_key TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending','leased','sent','dead')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 10,
+  next_attempt_at INTEGER NOT NULL DEFAULT 0,
+  lease_token TEXT NOT NULL DEFAULT '',
+  lease_until INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX ctl_outbox_due ON ctl_outbox(state, next_attempt_at, lease_until, created_at);
 
 ```
 <!-- schema:ctl:end -->

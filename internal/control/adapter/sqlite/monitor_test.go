@@ -11,6 +11,7 @@ import (
 // replaces), read by metric and range oldest first, pruned by age and
 // dropped with their service.
 func TestMetricPoints(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 	write := func(f func(tx port.Tx) error) {

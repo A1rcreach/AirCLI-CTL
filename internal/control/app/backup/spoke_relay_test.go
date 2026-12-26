@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,7 @@ import (
 )
 
 func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -43,7 +45,7 @@ func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
 		Codec:      fakeCodec{},
 		HostStream: failingHostStreamer{err: errors.New("token=secret-xyz-123\nsecond-line")},
 	}
-	_, err := m.runLocalServiceBackup(ctx, pol, tg, "inst-test", dbackup.SourceSpec{ServiceName: "nginx"})
+	_, err := localServiceBackupDriver{m: m}.Execute(ctx, resolvedServiceBackup{policy: pol, target: tg, installationID: "inst-test", spec: dbackup.SourceSpec{ServiceName: "nginx"}})
 	if err == nil {
 		t.Fatal("expected runLocalServiceBackup to fail")
 	}
@@ -64,6 +66,7 @@ func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
 // P1-1: a failed success-commit on a hub_relay Spoke run must converge the run
 // to failed, release the lease and roll back the objects this run uploaded.
 func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -88,12 +91,15 @@ func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testi
 
 	m := &Module{
 		Store: failStore, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{},
-		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes: spokeRegistry{work: map[string]spokeWork{}},
 	}
-	entry := &spokeWorkEntry{
-		id: run.ID, snapshotID: "s-new", objectKey: "p/inst-test/pol-relay/new.acbk",
-		manifestKey: "p/inst-test/pol-relay/new.manifest.json", policy: pol, target: tg, run: run,
-		nodeID: node, installationID: "inst-test", doneCh: make(chan error, 1),
+	entry := &workEntry[backupWork]{
+		id: run.ID, nodeID: node, doneCh: make(chan error, 1),
+		payload: backupWork{
+			snapshotID: "s-new", objectKey: "p/inst-test/pol-relay/new.acbk",
+			manifestKey: "p/inst-test/pol-relay/new.manifest.json", policy: pol, target: tg, run: run,
+			installationID: "inst-test",
+		},
 	}
 	m.spokes.putWork(entry.id, entry)
 
@@ -108,10 +114,10 @@ func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testi
 	if repo.HasLease(t, pol.ID) {
 		t.Fatal("expected policy lease released after commit failure")
 	}
-	if _, ok := bs.objs[entry.objectKey]; ok {
+	if _, ok := bs.objs[entry.payload.objectKey]; ok {
 		t.Fatal("expected uploaded .acbk rolled back")
 	}
-	if _, ok := bs.objs[entry.manifestKey]; ok {
+	if _, ok := bs.objs[entry.payload.manifestKey]; ok {
 		t.Fatal("expected uploaded manifest rolled back")
 	}
 	if _, ok := bs.objs["p/old.acbk"]; !ok {
@@ -136,6 +142,7 @@ func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testi
 // P1-1: losing the lease (Conflict) must not overwrite the run or release a
 // lease now owned by someone else, but hub_relay orphans are still rolled back.
 func TestFinalizeSpokeCommitLeaseLostDoesNotClobberNewOwner(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -153,11 +160,14 @@ func TestFinalizeSpokeCommitLeaseLostDoesNotClobberNewOwner(t *testing.T) {
 	bs.objs["k-new.manifest.json"] = []byte("manifest")
 	m := &Module{
 		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{},
-		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes: spokeRegistry{work: map[string]spokeWork{}},
 	}
-	entry := &spokeWorkEntry{
-		id: run.ID, snapshotID: "s-new", objectKey: "k-new.acbk", manifestKey: "k-new.manifest.json",
-		policy: pol, target: tg, run: run, nodeID: node, installationID: "inst-test",
+	entry := &workEntry[backupWork]{
+		id: run.ID, nodeID: node,
+		payload: backupWork{
+			snapshotID: "s-new", objectKey: "k-new.acbk", manifestKey: "k-new.manifest.json",
+			policy: pol, target: tg, run: run, installationID: "inst-test",
+		},
 	}
 	err := m.finalizeSpokeBackupSuccess(ctx, entry, "sha-new", "cipher-new", 128)
 	if err == nil {
@@ -177,6 +187,7 @@ func TestFinalizeSpokeCommitLeaseLostDoesNotClobberNewOwner(t *testing.T) {
 // direct-mode uploads are written by the Spoke; the Hub must not delete them on
 // commit failure (it may not even be able to reach the Spoke-local path).
 func TestFinalizeSpokeCommitFailureDirectModeKeepsSpokeObjects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -190,8 +201,8 @@ func TestFinalizeSpokeCommitFailureDirectModeKeepsSpokeObjects(t *testing.T) {
 	run := seedSpokeRun(t, repo, pol, "run-1", "tok-1", clk.Now(), dbackup.RunRunning)
 	bs := newMemBlobStore()
 	bs.objs["k.acbk"] = []byte("cipher")
-	m := &Module{Store: failStore, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{}, spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}}}
-	entry := &spokeWorkEntry{id: run.ID, snapshotID: "s-new", objectKey: "k.acbk", manifestKey: "k.manifest.json", policy: pol, target: tg, run: run, nodeID: node}
+	m := &Module{Store: failStore, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{}, spokes: spokeRegistry{work: map[string]spokeWork{}}}
+	entry := &workEntry[backupWork]{id: run.ID, nodeID: node, payload: backupWork{snapshotID: "s-new", objectKey: "k.acbk", manifestKey: "k.manifest.json", policy: pol, target: tg, run: run}}
 	_ = m.finalizeSpokeBackupSuccess(ctx, entry, "sha", "cipher", 6)
 	if _, ok := bs.objs["k.acbk"]; !ok {
 		t.Fatal("direct-mode object written by the Spoke must not be deleted by the Hub")
@@ -206,6 +217,7 @@ func TestFinalizeSpokeCommitFailureDirectModeKeepsSpokeObjects(t *testing.T) {
 
 // P1-2: retention after a Spoke success must not open a filesystem+direct target on the Hub.
 func TestFinalizeSpokeSuccessSkipsRetentionOnSpokeLocalTarget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -213,11 +225,14 @@ func TestFinalizeSpokeSuccessSkipsRetentionOnSpokeLocalTarget(t *testing.T) {
 	run := seedSpokeRun(t, repo, pol, "run-1", "tok-1", clk.Now(), dbackup.RunRunning)
 	fac := &fsDirFactory{}
 	aud := &recordingAuditor{}
-	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: fac, Codec: newRealCodec(), Audit: aud, spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}}}
-	entry := &spokeWorkEntry{
-		id: run.ID, snapshotID: "s-new", objectKey: "inst-test/pol-local/snapshots/new.acbk",
-		manifestKey: "inst-test/pol-local/manifests/new.manifest.json", policy: pol, target: tg, run: run,
-		nodeID: "spoke-1", installationID: "inst-test",
+	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: fac, Codec: newRealCodec(), Audit: aud, spokes: spokeRegistry{work: map[string]spokeWork{}}}
+	entry := &workEntry[backupWork]{
+		id: run.ID, nodeID: "spoke-1",
+		payload: backupWork{
+			snapshotID: "s-new", objectKey: "inst-test/pol-local/snapshots/new.acbk",
+			manifestKey: "inst-test/pol-local/manifests/new.manifest.json", policy: pol, target: tg, run: run,
+			installationID: "inst-test",
+		},
 	}
 	m.spokes.putWork(entry.id, entry)
 	if err := m.finalizeSpokeBackupSuccess(ctx, entry, "sha-new", "cipher-new", 64); err != nil {
@@ -245,6 +260,7 @@ func TestFinalizeSpokeSuccessSkipsRetentionOnSpokeLocalTarget(t *testing.T) {
 
 // P2-2: decrypted service plaintext must land in the Hub temp dir that GC sweeps.
 func TestLocalServiceRestorePlaintextLandsInHubTempDir(t *testing.T) {
+	t.Parallel()
 	mod, repo, bs, _ := newSpokeMod(t)
 	hubDir := t.TempDir()
 	mod.Hub = fakeHub{tmpDir: hubDir}
@@ -308,6 +324,7 @@ func TestLocalServiceRestorePlaintextLandsInHubTempDir(t *testing.T) {
 // P2-3: cancelling one of two concurrent restores of the same snapshot must
 // only remove that restore's spokeWork entry.
 func TestRunServiceRestoreCancelIsolatedPerRestore(t *testing.T) {
+	t.Parallel()
 	mod, repo, bs, _ := newSpokeMod(t)
 	spokeID := "spoke-1"
 	tg := relayTarget("tg-r")
@@ -323,7 +340,7 @@ func TestRunServiceRestoreCancelIsolatedPerRestore(t *testing.T) {
 		defer mod.spokes.mu.Unlock()
 		out := map[string]bool{}
 		for id, e := range mod.spokes.work {
-			if e.kind == dnode.WorkBackupRestore {
+			if e.workKind() == dnode.WorkBackupRestore {
 				out[id] = true
 			}
 		}
@@ -433,7 +450,7 @@ func TestSpokeHubRelayZeroCredentialsAndRestore(t *testing.T) {
 	repo.MustInsertTarget(t, tg)
 	repo.MustInsertPolicy(t, pol)
 
-	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		t.Fatalf("startSpokePolicyRunAsync: %v", err)
 	}
@@ -560,7 +577,7 @@ func TestSpokeDirectModeAndCancel(t *testing.T) {
 	repo.MustInsertPolicy(t, pol)
 
 	// 1. Direct run succeeds.
-	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		t.Fatalf("startSpokePolicyRunAsync: %v", err)
 	}
@@ -591,7 +608,7 @@ func TestSpokeDirectModeAndCancel(t *testing.T) {
 	}
 
 	// 2. Direct run cancelled releases lease and marks run cancelled.
-	run2, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run2, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		t.Fatalf("startSpokePolicyRunAsync(2): %v", err)
 	}
@@ -719,12 +736,12 @@ func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
 	prev := spokeWorkHardTimeout
 	spokeWorkHardTimeout = 80 * time.Millisecond
 
-	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		spokeWorkHardTimeout = prev
 		t.Fatalf("start: %v", err)
 	}
-	entry, _ := mod.spokes.getWork(run.ID)
+	entry, _ := getTypedWork[backupWork](&mod.spokes, run.ID)
 	if entry == nil {
 		spokeWorkHardTimeout = prev
 		t.Fatal("missing spoke work entry")
@@ -770,7 +787,7 @@ func TestSpokeDispatchResetAllowsReclaim(t *testing.T) {
 	repo.MustInsertTarget(t, tg)
 	repo.MustInsertPolicy(t, pol)
 
-	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -870,5 +887,68 @@ func TestDecryptServiceACBKToTempCleansOnFailure(t *testing.T) {
 	}
 	if count(after) > count(before) {
 		t.Fatalf("temp plaintext leaked after failed decode")
+	}
+}
+
+type countingHostStreamer struct {
+	calls int
+}
+
+func (c *countingHostStreamer) StreamBackup(_ context.Context, _ port.HostBackupStreamRequest) (io.ReadCloser, error) {
+	c.calls++
+	return io.NopCloser(bytes.NewReader([]byte("tar"))), nil
+}
+
+func (c *countingHostStreamer) StreamRestore(_ context.Context, _ port.HostRestoreStreamRequest, _ io.Reader) (string, error) {
+	return "", nil
+}
+
+func TestLocalHostBackupNonAtomicCreateOnlyFailsRunAndReleasesLease(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	repo := backupkit.NewSQLiteStore(t)
+	tg := relayTarget("tg-sftp")
+	tg.ConditionalCreate = dbackup.ConditionalRequired
+	tg.TargetKeySealed = sealTargetKey("tg-sftp", []byte("tkey"))
+	pol := dbackup.Policy{
+		ID: "pol-nonatomic", Name: "local-nonatomic", SourceKind: dbackup.SourceServiceDocker,
+		TargetID: tg.ID, Enabled: true,
+	}
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
+
+	host := &countingHostStreamer{}
+	m := &Module{
+		Store:      repo,
+		Clock:      clk,
+		IDs:        ids.Random{Clock: clk},
+		Sealer:     &hostfake.Sealer{},
+		Blobs:      fakeBlobFactory{store: nonAtomicBlobStore{BlobStore: newMemBlobStore()}},
+		Codec:      fakeCodec{},
+		HostStream: host,
+	}
+	_, err := localServiceBackupDriver{m: m}.Execute(ctx, resolvedServiceBackup{policy: pol, target: tg, installationID: "inst-test", spec: dbackup.SourceSpec{ServiceName: "nginx"}})
+	if !errors.Is(err, port.ErrBlobPermanent) {
+		t.Fatalf("Execute err = %v, want ErrBlobPermanent", err)
+	}
+	if host.calls != 0 {
+		t.Fatalf("host stream started %d times before capability rejection", host.calls)
+	}
+	runs := repo.ListRuns(t, pol.ID)
+	if len(runs) != 1 {
+		t.Fatalf("runs = %d, want 1", len(runs))
+	}
+	if runs[0].State == dbackup.RunRunning || runs[0].State != dbackup.RunFailed {
+		t.Fatalf("run.State = %s, want failed", runs[0].State)
+	}
+	if runs[0].ErrorCode == "" {
+		t.Fatal("failed run missing error code")
+	}
+	if repo.HasLease(t, pol.ID) {
+		t.Fatal("policy lease leaked after capability rejection")
+	}
+	if p := repo.MustGetPolicy(t, pol.ID); p.ConsecutiveFailures != 1 {
+		t.Fatalf("consecutive failures = %d, want 1", p.ConsecutiveFailures)
 	}
 }

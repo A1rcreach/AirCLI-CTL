@@ -11,11 +11,17 @@ import (
 	"strings"
 	"testing"
 
+	"errors"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
 
 type fakeTarFiles struct {
@@ -100,7 +106,12 @@ func TestObserveBackupAndRestoreStreamHostPaths(t *testing.T) {
 		t.Fatalf("stream summary mismatch: %+v vs len=%d", res, streamed.Len())
 	}
 
-	// Restore stream feeds session.input into RestoreTar.
+	// Restore stream feeds session.input into RestoreTar and records a committed journal op.
+	st := teststore.Open(t, filepath.Join(t.TempDir(), "airctl.db"))
+	j := journal.New(st, nil, "", clock.System{}, ids.Random{Clock: clock.System{}})
+	j.Recoverer(string(api.OpStateRestoreStream), restoreStreamRecoverer)
+	hwFactory := module.NewHostWriteFactory(j)
+
 	sent := false
 	rCall := &module.Call{
 		Ctx:    context.Background(),
@@ -113,13 +124,47 @@ func TestObserveBackupAndRestoreStreamHostPaths(t *testing.T) {
 			return api.SessionInput{Data: streamed.Bytes(), EOF: true}, nil
 		},
 	}
-	rAny, err := m.restoreStream(rCall)
+	hw := hwFactory(api.OpStateRestoreStream, 0, func(id string) { rCall.OpID = id })
+	rAny, err := m.restoreStream(rCall, hw)
 	if err != nil {
 		t.Fatalf("restoreStream: %v", err)
 	}
 	rRes := rAny.(api.StateRestoreStreamResult)
 	if rRes.Bytes != int64(streamed.Len()) || !bytes.Equal(tf.restored, streamed.Bytes()) {
 		t.Fatalf("restoreStream bytes mismatch: %+v", rRes)
+	}
+	if rCall.OpID == "" {
+		t.Fatal("expected restoreStream to record a journal OpID")
+	}
+	sc := journal.NewScope(j, func(port.Tx) struct{} { return struct{}{} })
+	opRec, err := sc.Get(context.Background(), rCall.OpID)
+	if err != nil {
+		t.Fatalf("journal get: %v", err)
+	}
+	if journal.State(opRec.State) != journal.Committed {
+		t.Fatalf("expected committed journal state, got %s", opRec.State)
+	}
+
+	// Interrupted restore stream must abort and record rolled_back in journal.
+	streamErr := errors.New("client disconnected mid-stream")
+	failCall := &module.Call{
+		Ctx:    context.Background(),
+		Params: &api.StateRestoreStreamParams{SourceKind: "host_paths"},
+		Recv:   func() (api.SessionInput, error) { return api.SessionInput{}, streamErr },
+	}
+	failHW := hwFactory(api.OpStateRestoreStream, 0, func(id string) { failCall.OpID = id })
+	if _, err := m.restoreStream(failCall, failHW); !errors.Is(err, streamErr) {
+		t.Fatalf("expected %v, got %v", streamErr, err)
+	}
+	if failCall.OpID == "" {
+		t.Fatal("expected failed restoreStream to have recorded a journal OpID")
+	}
+	failRec, err := sc.Get(context.Background(), failCall.OpID)
+	if err != nil {
+		t.Fatalf("journal get failed op: %v", err)
+	}
+	if journal.State(failRec.State) != journal.RolledBack {
+		t.Fatalf("expected rolled_back journal state on interrupted restore, got %s", failRec.State)
 	}
 }
 

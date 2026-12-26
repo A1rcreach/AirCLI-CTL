@@ -347,8 +347,9 @@ type HostMember struct {
 // "" manages the permanent drop-in (/etc/sudoers.d/airctl-<user>);
 // "jit" manages the temporary JIT drop-in (/etc/sudoers.d/airctl-jit-<user>).
 type HostSudoers struct {
-	Present bool   `json:"present"`
-	Slot    string `json:"slot,omitempty"`
+	Present   bool   `json:"present"`
+	Slot      string `json:"slot,omitempty"`
+	ExpiresAt int64  `json:"expires_at,omitempty"`
 }
 
 // SSHKeysDelta is the payload of ssh.keys.apply (target: the user; expect:

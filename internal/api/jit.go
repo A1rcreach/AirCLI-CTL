@@ -23,14 +23,16 @@ type JITGrantListParams struct {
 }
 
 type JITGrantInfo struct {
-	ID         string `json:"id"`
-	NodeID     string `json:"node_id"`
-	Account    string `json:"account"`
-	HostUser   string `json:"host_user"`
-	Reason     string `json:"reason,omitempty"`
-	State      string `json:"state"`
-	TTLSeconds int    `json:"ttl_seconds"`
-	GrantedAt  int64  `json:"granted_at"`
-	ExpiresAt  int64  `json:"expires_at"`
-	RevokedAt  int64  `json:"revoked_at,omitempty"`
+	ID          string `json:"id"`
+	NodeID      string `json:"node_id"`
+	Account     string `json:"account"`
+	HostUser    string `json:"host_user"`
+	Reason      string `json:"reason,omitempty"`
+	State       string `json:"state"`
+	TTLSeconds  int    `json:"ttl_seconds"`
+	GrantedAt   int64  `json:"granted_at"`
+	ExpiresAt   int64  `json:"expires_at"`
+	RevokedAt   int64  `json:"revoked_at,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
+	BindingKind string `json:"binding_kind,omitempty"`
 }

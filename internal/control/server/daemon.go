@@ -55,7 +55,7 @@ func resourceOf(r api.Resource) module.Resource {
 
 // Forward sends the request for c under the grant; streamed responses go
 // to send, the final one is returned.
-func (d *Daemon) Forward(_ context.Context, c module.Caller, dec module.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error) {
+func (d *Daemon) Forward(ctx context.Context, c module.Caller, dec module.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error) {
 	cl, err := d.Link.Dial()
 	if err != nil {
 		return api.Response{}, unavailable(err)
@@ -67,7 +67,7 @@ func (d *Daemon) Forward(_ context.Context, c module.Caller, dec module.Decision
 		params = json.RawMessage("{}")
 	}
 	var last api.Response
-	err = cl.StreamAs(apiclient.Envelope{Acting: acting(c, g)}, req.Op, params, func(raw json.RawMessage, more bool) error {
+	err = cl.StreamAsContext(ctx, apiclient.Envelope{Acting: acting(c, g)}, req.Op, params, func(raw json.RawMessage, more bool) error {
 		r := api.Response{OK: true, Result: append(json.RawMessage(nil), raw...), More: more}
 		if more {
 			if !send(r) {

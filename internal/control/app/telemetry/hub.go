@@ -6,7 +6,7 @@ package telemetry
 
 import (
 	"context"
-	"encoding/json"
+	"log/slog"
 	"slices"
 	"sort"
 	"sync"
@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // LocalNodeID is the canonical telemetry node_id of the local control-plane
@@ -62,15 +63,17 @@ type Hub struct {
 	SampleTop       func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
 	SampleInterval  time.Duration
 	AlertPolicy     AlertPolicy
+	Log             *slog.Logger
 
 	// Keep a hub lifecycle context so synchronous alert dispatch cancels cleanly on shutdown.
-	alertCtx    context.Context
-	localMu     sync.Mutex
-	mu          sync.RWMutex
-	localNodeID string
-	nodes       map[string]*nodeState
-	subs        map[chan api.NodeTelemetrySnapshot]struct{}
-	lastPruneAt int64
+	alertCtx       context.Context
+	localMu        sync.Mutex
+	mu             sync.RWMutex
+	localNodeID    string
+	localStreamErr error
+	nodes          map[string]*nodeState
+	subs           map[chan api.NodeTelemetrySnapshot]struct{}
+	lastPruneAt    int64
 }
 
 // NewHub creates a telemetry Hub with the given per-node ring capacity (default 450).
@@ -98,10 +101,10 @@ func (h *Hub) Ops() []module.OpDef {
 	streamResource := module.Named(module.Node, func(p *api.NodeTelemetryStreamParams) string { return p.NodeID })
 	topResource := module.Named(module.Node, func(p *api.NodeTelemetryTopParams) string { return p.NodeID })
 	return []module.OpDef{
-		module.Typed(module.OpDef{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Fields: slices.Clone(AllFields), Items: latestItems}, h.opLatest),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Fields: slices.Clone(AllFields), ListFilter: latestItems}, h.opLatest),
 		module.Typed(module.OpDef{Op: api.OpNodeTelemetrySeries, Meta: auth, Effect: module.Read, Resource: seriesResource}, h.opSeries),
-		module.Typed(module.OpDef{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, Items: trafficItems}, h.opTraffic),
-		module.Typed(module.OpDef{Op: api.OpNodeTelemetryStream, Meta: auth, Effect: module.Read, Resource: streamResource, Fields: slices.Clone(AllFields), Items: streamItems}, h.opStream),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, ListFilter: trafficItems}, h.opTraffic),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryStream, Meta: auth, Effect: module.Read, Resource: streamResource, Fields: slices.Clone(AllFields), StreamFilter: streamItems}, h.opStream),
 		module.Typed(module.OpDef{Op: api.OpNodeTelemetryTop, Meta: auth, Effect: module.Read, Resource: topResource}, h.opTop),
 	}
 }
@@ -132,7 +135,7 @@ func (h *Hub) Ingest(_ context.Context, nodeID string, raw []byte) {
 		return
 	}
 	var env api.HostMetricsEnvelope
-	if err := json.Unmarshal(raw, &env); err != nil || env.Kind == "" {
+	if err := jsonstrict.Decode(raw, &env); err != nil || env.Kind == "" {
 		return
 	}
 	env.NodeID = nodeID
@@ -143,12 +146,48 @@ func (h *Hub) Ingest(_ context.Context, nodeID string, raw []byte) {
 }
 
 // IngestEnvelope applies one typed HostMetricsEnvelope to node state and broadcasts
-// updated live snapshots. Recovery alerts dispatch after unlocking h.mu to avoid
-// lock contention while preserving causal ordering with Step().
+// updated live snapshots. Kind and payload JSON are strictly validated BEFORE
+// advancing lastSeen or firing online recovery so malformed frames never
+// fabricate a live/online node state.
 func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
-	if env.NodeID == "" || env.Kind == "" {
+	if env.NodeID == "" || env.Kind == "" || len(env.Data) == 0 || string(env.Data) == "null" {
 		return
 	}
+	var (
+		staticVal *api.NodeTelemetryStatic
+		fastVal   *api.NodeTelemetryFast
+		slowVal   *api.NodeTelemetrySlow
+		capsVal   *api.NodeTelemetryCapabilities
+	)
+	switch env.Kind {
+	case "static":
+		var st api.NodeTelemetryStatic
+		if err := jsonstrict.Decode(env.Data, &st); err != nil {
+			return
+		}
+		staticVal = &st
+	case "fast":
+		var f api.NodeTelemetryFast
+		if err := jsonstrict.Decode(env.Data, &f); err != nil {
+			return
+		}
+		fastVal = &f
+	case "slow":
+		var s api.NodeTelemetrySlow
+		if err := jsonstrict.Decode(env.Data, &s); err != nil {
+			return
+		}
+		slowVal = &s
+	case "cap":
+		var caps api.NodeTelemetryCapabilities
+		if err := jsonstrict.Decode(env.Data, &caps); err != nil {
+			return
+		}
+		capsVal = &caps
+	default:
+		return
+	}
+
 	ts := env.TS
 	if ts == 0 {
 		ts = h.nowTime().Unix()
@@ -158,6 +197,9 @@ func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
 	h.mu.Lock()
 	ns := h.getOrCreateLocked(env.NodeID)
 	ns.lastSeen = ts
+	if env.NodeID == h.localNodeID || (h.localNodeID == "" && env.NodeID == LocalNodeID) {
+		h.localStreamErr = nil
+	}
 	var onlineRecovered *AlertEvent
 	if ns.alerts != nil {
 		onlineRecovered = ns.alerts.onSample(env.NodeID, h.AlertPolicy)
@@ -167,51 +209,35 @@ func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
 		if ns.curAcc == nil {
 			ns.curAcc = newMinuteAccumulator(bucket)
 		} else if bucket > ns.curAcc.bucketTS {
-			ns.readyRollups = append(ns.readyRollups, ns.curAcc.toRow(env.NodeID))
+			ns.enqueueRollup(ns.curAcc.toRow(env.NodeID))
 			ns.curAcc = newMinuteAccumulator(bucket)
 		}
 	}
 
-	broadcast := false
+	broadcast := true
 	switch env.Kind {
 	case "static":
-		var st api.NodeTelemetryStatic
-		if err := json.Unmarshal(env.Data, &st); err == nil {
-			ns.static = &st
-			broadcast = true
-		}
+		ns.static = staticVal
 	case "fast":
-		var f api.NodeTelemetryFast
-		if err := json.Unmarshal(env.Data, &f); err == nil {
-			ns.fast = &f
-			ns.ring.push(ns.fastToSeriesPoint(ts, &f))
-			ensureBucket()
-			if ns.curAcc.bucketTS == bucket {
-				ns.curAcc.addFast(&f)
-			}
-			if f.NetRxTotalBytes != nil && f.NetTxTotalBytes != nil {
-				ns.lastRxTot = f.NetRxTotalBytes
-				ns.lastTxTot = f.NetTxTotalBytes
-				ns.trafficDirty = true
-			}
-			broadcast = true
+		ns.fast = fastVal
+		ns.ring.push(ns.fastToSeriesPoint(ts, fastVal))
+		ensureBucket()
+		if ns.curAcc.bucketTS == bucket {
+			ns.curAcc.addFast(fastVal)
+		}
+		if fastVal.NetRxTotalBytes != nil && fastVal.NetTxTotalBytes != nil {
+			ns.lastRxTot = fastVal.NetRxTotalBytes
+			ns.lastTxTot = fastVal.NetTxTotalBytes
+			ns.trafficDirty = true
 		}
 	case "slow":
-		var s api.NodeTelemetrySlow
-		if err := json.Unmarshal(env.Data, &s); err == nil {
-			ns.slow = &s
-			ensureBucket()
-			if ns.curAcc.bucketTS == bucket {
-				ns.curAcc.addSlow(&s)
-			}
-			broadcast = true
+		ns.slow = slowVal
+		ensureBucket()
+		if ns.curAcc.bucketTS == bucket {
+			ns.curAcc.addSlow(slowVal)
 		}
 	case "cap":
-		var caps api.NodeTelemetryCapabilities
-		if err := json.Unmarshal(env.Data, &caps); err == nil {
-			ns.caps = &caps
-			broadcast = true
-		}
+		ns.caps = capsVal
 	}
 
 	if broadcast {
@@ -252,9 +278,11 @@ func (h *Hub) rekeyStore(ctx context.Context, fromID, toID string) {
 	if h.Store == nil || fromID == "" || toID == "" || fromID == toID {
 		return
 	}
-	_ = h.Store.Write(ctx, func(r port.TelemetryRepo) error {
+	if err := h.Store.Write(ctx, func(r port.TelemetryRepo) error {
 		return r.RekeyTelemetryNode(fromID, toID)
-	})
+	}); err != nil && h.Log != nil {
+		h.Log.Warn("telemetry rekey failed", "from", fromID, "to", toID, "err", err)
+	}
 }
 
 func (h *Hub) reconcileLocalIdentity(ctx context.Context, nextID string) {

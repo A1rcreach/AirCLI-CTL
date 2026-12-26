@@ -1,6 +1,7 @@
 {
  "ops": {
   "access.capabilities": {
+   "plane": "control",
    "mode": "self",
    "effect": "read",
    "confirm": "none",
@@ -20,6 +21,7 @@
    }
   },
   "access.check": {
+   "plane": "control",
    "mode": "self",
    "effect": "read",
    "confirm": "none",
@@ -39,6 +41,7 @@
    }
   },
   "access.explain": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "read",
@@ -59,6 +62,7 @@
    }
   },
   "access.grant.create": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -79,6 +83,7 @@
    }
   },
   "access.grant.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -98,6 +103,7 @@
    }
   },
   "access.grant.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -118,6 +124,7 @@
    }
   },
   "access.role.create": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -138,6 +145,7 @@
    }
   },
   "access.role.delete": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -158,6 +166,7 @@
    }
   },
   "access.role.edit": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -178,6 +187,7 @@
    }
   },
   "access.role.history": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -197,6 +207,7 @@
    }
   },
   "access.role.reset": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -217,6 +228,7 @@
    }
   },
   "access.role.rollback": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -237,6 +249,7 @@
    }
   },
   "access.role.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -256,6 +269,7 @@
    }
   },
   "access.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -275,6 +289,7 @@
    }
   },
   "access.template.dismiss": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -294,6 +309,7 @@
    }
   },
   "access.template.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -313,6 +329,7 @@
    }
   },
   "apt.install": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -333,6 +350,7 @@
    }
   },
   "audit.authz.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -352,6 +370,7 @@
    }
   },
   "audit.authz.verify": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -371,6 +390,7 @@
    }
   },
   "audit.exec.flush": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -391,6 +411,7 @@
    }
   },
   "audit.exec.list": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -411,6 +432,7 @@
    }
   },
   "audit.exec.verify": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -431,6 +453,7 @@
    }
   },
   "backup.policy.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -450,6 +473,7 @@
    }
   },
   "backup.policy.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -469,6 +493,7 @@
    }
   },
   "backup.policy.disable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -488,6 +513,7 @@
    }
   },
   "backup.policy.enable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -507,6 +533,7 @@
    }
   },
   "backup.policy.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -526,6 +553,7 @@
    }
   },
   "backup.policy.preview": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -545,6 +573,7 @@
    }
   },
   "backup.policy.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -564,6 +593,7 @@
    }
   },
   "backup.policy.update": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -583,6 +613,7 @@
    }
   },
   "backup.recovery_key.confirm": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -602,6 +633,7 @@
    }
   },
   "backup.recovery_key.init": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -621,6 +653,7 @@
    }
   },
   "backup.recovery_key.rotate": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -640,6 +673,7 @@
    }
   },
   "backup.recovery_key.status": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -659,6 +693,7 @@
    }
   },
   "backup.run.cancel": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -678,6 +713,7 @@
    }
   },
   "backup.run.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -697,6 +733,7 @@
    }
   },
   "backup.run.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -716,6 +753,7 @@
    }
   },
   "backup.run.start": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -735,6 +773,7 @@
    }
   },
   "backup.snapshot.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -754,6 +793,7 @@
    }
   },
   "backup.snapshot.drill.report": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -773,6 +813,7 @@
    }
   },
   "backup.snapshot.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -792,6 +833,7 @@
    }
   },
   "backup.snapshot.pin": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -811,6 +853,7 @@
    }
   },
   "backup.snapshot.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -830,6 +873,7 @@
    }
   },
   "backup.snapshot.unpin": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -849,6 +893,7 @@
    }
   },
   "backup.snapshot.verify": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -868,6 +913,7 @@
    }
   },
   "backup.status": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -887,6 +933,7 @@
    }
   },
   "backup.target.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -906,6 +953,7 @@
    }
   },
   "backup.target.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -925,6 +973,7 @@
    }
   },
   "backup.target.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -944,6 +993,7 @@
    }
   },
   "backup.target.probe": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -963,6 +1013,7 @@
    }
   },
   "backup.target.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -982,6 +1033,7 @@
    }
   },
   "backup.target.update": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1001,6 +1053,7 @@
    }
   },
   "cert.acme": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1021,6 +1074,7 @@
    }
   },
   "cert.channel.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1040,6 +1094,7 @@
    }
   },
   "cert.channel.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1059,6 +1114,7 @@
    }
   },
   "cert.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1079,6 +1135,7 @@
    }
   },
   "cert.import": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1099,6 +1156,7 @@
    }
   },
   "cert.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1119,6 +1177,7 @@
    }
   },
   "cert.remote_cli.issue": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1138,6 +1197,7 @@
    }
   },
   "cert.remote_cli.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1157,6 +1217,7 @@
    }
   },
   "cert.remote_cli.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1176,6 +1237,7 @@
    }
   },
   "cert.renew": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -1196,6 +1258,7 @@
    }
   },
   "cert.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1216,8 +1279,9 @@
    }
   },
   "events.ack": {
+   "plane": "host",
    "mode": "internal",
-   "effect": "read",
+   "effect": "write",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
@@ -1236,6 +1300,7 @@
    }
   },
   "events.fetch": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -1259,8 +1324,9 @@
    }
   },
   "ext.start": {
+   "plane": "host",
    "mode": "internal",
-   "effect": "read",
+   "effect": "write",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
@@ -1279,6 +1345,7 @@
    }
   },
   "gateway.apply": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1291,14 +1358,99 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "Empty"
+    "ref": "GatewayApplyParams"
    },
    "result": {
     "kind": "ref",
     "ref": "OpResult"
    }
   },
+  "gateway.history": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "site",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewayHistoryParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigHistoryResult"
+   }
+  },
+  "gateway.preview": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "site",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewayPreviewParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigDiffPlan"
+   }
+  },
+  "gateway.rollback": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "site",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewayRollbackParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "gateway.show": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "site",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewayShowParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigVersionResult"
+   }
+  },
   "gateway.site.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1319,6 +1471,7 @@
    }
   },
   "gateway.site.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1339,6 +1492,7 @@
    }
   },
   "gateway.site.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1359,6 +1513,7 @@
    }
   },
   "gateway.status": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1379,6 +1534,7 @@
    }
   },
   "group.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1399,6 +1555,7 @@
    }
   },
   "group.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1419,6 +1576,7 @@
    }
   },
   "group.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1442,6 +1600,7 @@
    }
   },
   "group.member.add": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1462,6 +1621,7 @@
    }
   },
   "group.member.remove": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1482,6 +1642,7 @@
    }
   },
   "host_user.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1502,6 +1663,7 @@
    }
   },
   "host_user.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1522,6 +1684,7 @@
    }
   },
   "host_user.disable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1542,6 +1705,7 @@
    }
   },
   "host_user.enable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1562,6 +1726,7 @@
    }
   },
   "host_user.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1585,6 +1750,7 @@
    }
   },
   "host_user.show": {
+   "plane": "control",
    "mode": "authorized",
    "fields": [
     "name",
@@ -1623,6 +1789,7 @@
    }
   },
   "host_user.sudo.grant": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -1644,6 +1811,7 @@
    }
   },
   "host_user.sudo.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -1665,6 +1833,7 @@
    }
   },
   "identity.account.attr.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1687,6 +1856,7 @@
    }
   },
   "identity.account.attr.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1706,6 +1876,7 @@
    }
   },
   "identity.account.bind": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1725,6 +1896,7 @@
    }
   },
   "identity.account.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1744,6 +1916,7 @@
    }
   },
   "identity.account.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1763,6 +1936,7 @@
    }
   },
   "identity.account.disable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1782,6 +1956,7 @@
    }
   },
   "identity.account.enable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1801,6 +1976,7 @@
    }
   },
   "identity.account.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1823,6 +1999,7 @@
    }
   },
   "identity.account.unbind": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1842,6 +2019,7 @@
    }
   },
   "identity.group.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1861,6 +2039,7 @@
    }
   },
   "identity.group.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -1880,6 +2059,7 @@
    }
   },
   "identity.group.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -1902,6 +2082,7 @@
    }
   },
   "identity.group.member.add": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1921,6 +2102,7 @@
    }
   },
   "identity.group.member.remove": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -1940,6 +2122,7 @@
    }
   },
   "identity.login": {
+   "plane": "control",
    "mode": "anonymous",
    "effect": "write",
    "confirm": "standard",
@@ -1959,6 +2142,7 @@
    }
   },
   "identity.logout": {
+   "plane": "control",
    "mode": "anonymous",
    "effect": "write",
    "confirm": "standard",
@@ -1978,6 +2162,7 @@
    }
   },
   "identity.passwd": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "write",
@@ -1998,6 +2183,7 @@
    }
   },
   "identity.session.list": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "read",
@@ -2018,6 +2204,7 @@
    }
   },
   "identity.session.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "write",
@@ -2038,6 +2225,7 @@
    }
   },
   "identity.session.revoke_all": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2057,6 +2245,7 @@
    }
   },
   "identity.token.create": {
+   "plane": "control",
    "mode": "self",
    "effect": "write",
    "confirm": "standard",
@@ -2076,6 +2265,7 @@
    }
   },
   "identity.token.list": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "read",
@@ -2099,6 +2289,7 @@
    }
   },
   "identity.token.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "write",
@@ -2119,6 +2310,7 @@
    }
   },
   "identity.totp.begin": {
+   "plane": "control",
    "mode": "self",
    "effect": "write",
    "confirm": "standard",
@@ -2138,6 +2330,7 @@
    }
   },
   "identity.totp.confirm": {
+   "plane": "control",
    "mode": "self",
    "effect": "write",
    "confirm": "standard",
@@ -2157,6 +2350,7 @@
    }
   },
   "identity.totp.disable": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "write",
@@ -2177,6 +2371,7 @@
    }
   },
   "identity.whoami": {
+   "plane": "control",
    "mode": "self",
    "effect": "read",
    "confirm": "none",
@@ -2196,6 +2391,7 @@
    }
   },
   "jit.grant.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2218,6 +2414,7 @@
    }
   },
   "jit.grant.request": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -2238,6 +2435,7 @@
    }
   },
   "jit.grant.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -2258,6 +2456,7 @@
    }
   },
   "node.describe": {
+   "plane": "control",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -2277,6 +2476,7 @@
    }
   },
   "node.desired.ack": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -2296,6 +2496,7 @@
    }
   },
   "node.desired.get": {
+   "plane": "control",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -2315,6 +2516,7 @@
    }
   },
   "node.desired.submit": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2334,6 +2536,7 @@
    }
   },
   "node.enroll": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2352,7 +2555,28 @@
     "ref": "NodeEnrollResult"
    }
   },
+  "node.host_capabilities.report": {
+   "plane": "control",
+   "mode": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeHostCapabilitiesReportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "node.hub.disable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2372,6 +2596,7 @@
    }
   },
   "node.hub.enable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2391,6 +2616,7 @@
    }
   },
   "node.hub.status": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2410,6 +2636,7 @@
    }
   },
   "node.inventory.report": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -2429,6 +2656,7 @@
    }
   },
   "node.join": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "critical",
@@ -2448,6 +2676,7 @@
    }
   },
   "node.labels.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -2467,6 +2696,7 @@
    }
   },
   "node.leave": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2486,6 +2716,7 @@
    }
   },
   "node.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2505,6 +2736,7 @@
    }
   },
   "node.rename": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -2524,6 +2756,7 @@
    }
   },
   "node.restore.cancel": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -2543,6 +2776,7 @@
    }
   },
   "node.restore.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2562,6 +2796,7 @@
    }
   },
   "node.restore.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2581,6 +2816,7 @@
    }
   },
   "node.restore.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2600,6 +2836,7 @@
    }
   },
   "node.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2619,6 +2856,7 @@
    }
   },
   "node.session.backup.grant": {
+   "plane": "control",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -2638,6 +2876,7 @@
    }
   },
   "node.session.backup.report": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -2657,6 +2896,7 @@
    }
   },
   "node.session.heartbeat": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -2676,6 +2916,7 @@
    }
   },
   "node.session.notify.report": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -2695,6 +2936,7 @@
    }
   },
   "node.session.work.report": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -2714,6 +2956,7 @@
    }
   },
   "node.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2733,6 +2976,7 @@
    }
   },
   "node.sync.cancel": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -2752,6 +2996,7 @@
    }
   },
   "node.sync.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -2771,6 +3016,7 @@
    }
   },
   "node.sync.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2790,6 +3036,7 @@
    }
   },
   "node.sync.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2809,6 +3056,7 @@
    }
   },
   "node.telemetry.latest": {
+   "plane": "control",
    "mode": "authorized",
    "fields": [
     "node_id",
@@ -2881,6 +3129,7 @@
    }
   },
   "node.telemetry.series": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2900,6 +3149,7 @@
    }
   },
   "node.telemetry.stream": {
+   "plane": "control",
    "mode": "authorized",
    "fields": [
     "node_id",
@@ -2969,6 +3219,7 @@
    }
   },
   "node.telemetry.top": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -2989,6 +3240,7 @@
    }
   },
   "node.telemetry.traffic": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3011,6 +3263,7 @@
    }
   },
   "node.token.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3030,6 +3283,7 @@
    }
   },
   "node.token.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3049,6 +3303,7 @@
    }
   },
   "node.token.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3068,6 +3323,7 @@
    }
   },
   "notify.channel.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3087,6 +3343,7 @@
    }
   },
   "notify.channel.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3106,6 +3363,7 @@
    }
   },
   "notify.channel.get": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3125,6 +3383,7 @@
    }
   },
   "notify.channel.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3144,6 +3403,7 @@
    }
   },
   "notify.channel.test": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3163,6 +3423,7 @@
    }
   },
   "notify.channel.update": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3182,6 +3443,7 @@
    }
   },
   "notify.count": {
+   "plane": "control",
    "mode": "self",
    "effect": "read",
    "confirm": "none",
@@ -3201,6 +3463,7 @@
    }
   },
   "notify.delivery.discard": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3220,6 +3483,7 @@
    }
   },
   "notify.delivery.get": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3239,6 +3503,7 @@
    }
   },
   "notify.delivery.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3258,6 +3523,7 @@
    }
   },
   "notify.delivery.replay": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3277,6 +3543,7 @@
    }
   },
   "notify.inhibit.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3296,6 +3563,7 @@
    }
   },
   "notify.inhibit.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3315,6 +3583,7 @@
    }
   },
   "notify.inhibit.get": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3334,6 +3603,7 @@
    }
   },
   "notify.inhibit.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3353,6 +3623,7 @@
    }
   },
   "notify.inhibit.update": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3372,6 +3643,7 @@
    }
   },
   "notify.list": {
+   "plane": "control",
    "mode": "self",
    "effect": "read",
    "confirm": "none",
@@ -3391,6 +3663,7 @@
    }
   },
   "notify.pipeline.status": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3410,6 +3683,7 @@
    }
   },
   "notify.read": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "self_service",
@@ -3430,6 +3704,7 @@
    }
   },
   "notify.read_all": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "self_service",
@@ -3450,6 +3725,7 @@
    }
   },
   "notify.route.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3469,6 +3745,7 @@
    }
   },
   "notify.route.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3488,6 +3765,7 @@
    }
   },
   "notify.route.get": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3507,6 +3785,7 @@
    }
   },
   "notify.route.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3526,6 +3805,7 @@
    }
   },
   "notify.route.preview": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3545,6 +3825,7 @@
    }
   },
   "notify.route.update": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3564,6 +3845,7 @@
    }
   },
   "notify.silence.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3583,6 +3865,7 @@
    }
   },
   "notify.silence.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3602,6 +3885,7 @@
    }
   },
   "notify.silence.get": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3621,6 +3905,7 @@
    }
   },
   "notify.silence.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3640,6 +3925,7 @@
    }
   },
   "notify.silence.update": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3659,6 +3945,7 @@
    }
   },
   "notify.unread": {
+   "plane": "control",
    "mode": "authorized",
    "owner_relation": true,
    "effect": "self_service",
@@ -3679,8 +3966,9 @@
    }
   },
   "plan.apply": {
+   "plane": "host",
    "mode": "internal",
-   "effect": "read",
+   "effect": "write",
    "confirm": "none",
    "stream": false,
    "sensitive": true,
@@ -3699,6 +3987,7 @@
    }
   },
   "plan.query": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3719,6 +4008,7 @@
    }
   },
   "reconcile.apply": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3739,6 +4029,7 @@
    }
   },
   "reconcile.correct": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -3759,6 +4050,7 @@
    }
   },
   "reconcile.plan": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3779,6 +4071,7 @@
    }
   },
   "reconcile.status": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3799,6 +4092,7 @@
    }
   },
   "runtime.docker.inventory": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3819,6 +4113,7 @@
    }
   },
   "runtime.ext.docker.df": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3839,6 +4134,7 @@
    }
   },
   "runtime.ext.docker.engine.preview": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3859,6 +4155,7 @@
    }
   },
   "runtime.ext.docker.engine.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3879,6 +4176,7 @@
    }
   },
   "runtime.ext.docker.engine.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -3899,6 +4197,7 @@
    }
   },
   "runtime.ext.docker.image.prune": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3919,6 +4218,7 @@
    }
   },
   "runtime.ext.docker.image.pull": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3939,6 +4239,7 @@
    }
   },
   "runtime.ext.docker.image.remove": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -3959,6 +4260,7 @@
    }
   },
   "runtime.ext.docker.image.tag": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3979,6 +4281,7 @@
    }
   },
   "runtime.ext.docker.network.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -3999,6 +4302,7 @@
    }
   },
   "runtime.ext.docker.network.remove": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4019,6 +4323,7 @@
    }
   },
   "runtime.ext.docker.volume.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4039,6 +4344,7 @@
    }
   },
   "runtime.ext.docker.volume.remove": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -4059,6 +4365,7 @@
    }
   },
   "runtime.ext.task": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4079,6 +4386,7 @@
    }
   },
   "runtime.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4099,6 +4407,7 @@
    }
   },
   "runtime.start": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4119,6 +4428,7 @@
    }
   },
   "secret.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -4139,6 +4449,7 @@
    }
   },
   "secret.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4159,6 +4470,7 @@
    }
   },
   "secret.prune": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -4179,6 +4491,7 @@
    }
   },
   "secret.rotate": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4199,6 +4512,7 @@
    }
   },
   "secret.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4219,6 +4533,7 @@
    }
   },
   "secret.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4239,6 +4554,7 @@
    }
   },
   "service.adopt": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -4260,6 +4576,7 @@
    }
   },
   "service.backup": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4280,6 +4597,7 @@
    }
   },
   "service.builtin.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4300,6 +4618,7 @@
    }
   },
   "service.candidates": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "read",
@@ -4321,6 +4640,7 @@
    }
   },
   "service.compose.history": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4333,14 +4653,15 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "NameParams"
+    "ref": "ServiceConfigHistoryParams"
    },
    "result": {
     "kind": "ref",
-    "ref": "ComposeHistoryResult"
+    "ref": "ConfigHistoryResult"
    }
   },
   "service.compose.import": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4360,7 +4681,29 @@
     "ref": "ComposeImportResult"
    }
   },
+  "service.compose.preview": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ComposePreviewParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigDiffPlan"
+   }
+  },
   "service.compose.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -4381,6 +4724,7 @@
    }
   },
   "service.compose.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4393,14 +4737,15 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "ComposeShowParams"
+    "ref": "ServiceConfigShowParams"
    },
    "result": {
     "kind": "ref",
-    "ref": "ComposeVersionResult"
+    "ref": "ConfigVersionResult"
    }
   },
   "service.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4421,6 +4766,7 @@
    }
   },
   "service.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -4441,6 +4787,7 @@
    }
   },
   "service.desired_state.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4461,6 +4808,7 @@
    }
   },
   "service.disable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4481,6 +4829,7 @@
    }
   },
   "service.discovery.config.get": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4501,6 +4850,7 @@
    }
   },
   "service.discovery.config.set": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4521,6 +4871,7 @@
    }
   },
   "service.discovery.ignore": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -4542,6 +4893,7 @@
    }
   },
   "service.discovery.items": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4562,6 +4914,7 @@
    }
   },
   "service.discovery.pending": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "read",
@@ -4583,6 +4936,7 @@
    }
   },
   "service.discovery.run": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -4604,6 +4958,7 @@
    }
   },
   "service.discovery.sync": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -4624,6 +4979,7 @@
    }
   },
   "service.enable": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4644,6 +5000,7 @@
    }
   },
   "service.export": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4664,6 +5021,7 @@
    }
   },
   "service.ext.docker.compose.down": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4684,6 +5042,7 @@
    }
   },
   "service.ext.docker.compose.files": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4704,6 +5063,7 @@
    }
   },
   "service.ext.docker.compose.pull": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4724,6 +5084,7 @@
    }
   },
   "service.ext.docker.compose.rebuild": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4744,6 +5105,7 @@
    }
   },
   "service.ext.docker.compose.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4764,6 +5126,7 @@
    }
   },
   "service.ext.docker.compose.up": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4784,10 +5147,12 @@
    }
   },
   "service.ext.docker.exec": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": true,
+   "session": true,
    "sensitive": false,
    "node_local": true,
    "resource": {
@@ -4804,6 +5169,7 @@
    }
   },
   "service.ext.docker.image.check": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4824,6 +5190,7 @@
    }
   },
   "service.ext.docker.kill": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4844,6 +5211,7 @@
    }
   },
   "service.ext.docker.logs.clear": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4864,6 +5232,7 @@
    }
   },
   "service.ext.docker.logs.export": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -4884,6 +5253,7 @@
    }
   },
   "service.ext.docker.network.connect": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4904,6 +5274,7 @@
    }
   },
   "service.ext.docker.network.disconnect": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4924,6 +5295,7 @@
    }
   },
   "service.ext.docker.pause": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4944,6 +5316,7 @@
    }
   },
   "service.ext.docker.purge": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -4964,6 +5337,7 @@
    }
   },
   "service.ext.docker.recreate": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -4984,6 +5358,7 @@
    }
   },
   "service.ext.docker.remove": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5004,6 +5379,7 @@
    }
   },
   "service.ext.docker.top": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5024,6 +5400,7 @@
    }
   },
   "service.ext.docker.unpause": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5044,6 +5421,7 @@
    }
   },
   "service.ext.kube.history": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5064,6 +5442,7 @@
    }
   },
   "service.ext.kube.hpa": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5084,6 +5463,7 @@
    }
   },
   "service.ext.kube.pods": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5104,6 +5484,7 @@
    }
   },
   "service.ext.kube.related": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5124,6 +5505,7 @@
    }
   },
   "service.ext.kube.rollout.undo": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -5144,6 +5526,7 @@
    }
   },
   "service.ext.kube.scale": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5164,6 +5547,7 @@
    }
   },
   "service.install": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5184,6 +5568,7 @@
    }
   },
   "service.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5204,6 +5589,7 @@
    }
   },
   "service.logs": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5224,6 +5610,7 @@
    }
   },
   "service.monitor.alerts": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5244,6 +5631,7 @@
    }
   },
   "service.monitor.catalog": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5264,6 +5652,7 @@
    }
   },
   "service.monitor.check": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5284,6 +5673,7 @@
    }
   },
   "service.monitor.findings": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5304,6 +5694,7 @@
    }
   },
   "service.monitor.observe": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5324,6 +5715,7 @@
    }
   },
   "service.monitor.query": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5344,6 +5736,7 @@
    }
   },
   "service.monitor.scan": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5364,6 +5757,7 @@
    }
   },
   "service.redeliver": {
+   "plane": "control",
    "mode": "internal",
    "effect": "write",
    "confirm": "standard",
@@ -5384,6 +5778,7 @@
    }
   },
   "service.register": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -5405,6 +5800,7 @@
    }
   },
   "service.reload": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5425,6 +5821,7 @@
    }
   },
   "service.restart": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5445,6 +5842,7 @@
    }
   },
   "service.restore": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -5465,6 +5863,7 @@
    }
   },
   "service.run_as.grant": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -5486,6 +5885,7 @@
    }
   },
   "service.run_as.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -5507,6 +5907,7 @@
    }
   },
   "service.sandbox.grant": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -5528,6 +5929,7 @@
    }
   },
   "service.sandbox.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -5549,6 +5951,7 @@
    }
   },
   "service.show": {
+   "plane": "control",
    "mode": "authorized",
    "fields": [
     "id",
@@ -5580,6 +5983,7 @@
    }
   },
   "service.start": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5600,6 +6004,7 @@
    }
   },
   "service.stats": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5620,6 +6025,7 @@
    }
   },
   "service.status": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5640,6 +6046,7 @@
    }
   },
   "service.stop": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5660,6 +6067,7 @@
    }
   },
   "service.template.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5680,6 +6088,7 @@
    }
   },
   "service.uninstall": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5700,6 +6109,7 @@
    }
   },
   "service.unit": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5719,7 +6129,92 @@
     "ref": "UnitTextResult"
    }
   },
+  "service.unit.apply": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UnitApplyParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.unit.history": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceConfigHistoryParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigHistoryResult"
+   }
+  },
+  "service.unit.preview": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UnitPreviewParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigDiffPlan"
+   }
+  },
+  "service.unit.show": {
+   "plane": "control",
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceConfigShowParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigVersionResult"
+   }
+  },
   "service.update": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -5740,10 +6235,12 @@
    }
   },
   "session.exec": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": true,
+   "session": true,
    "sensitive": false,
    "node_local": true,
    "resource": {
@@ -5760,6 +6257,7 @@
    }
   },
   "setting.catalog": {
+   "plane": "control",
    "mode": "self",
    "effect": "read",
    "confirm": "none",
@@ -5779,6 +6277,7 @@
    }
   },
   "setting.lock.clear": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -5798,6 +6297,7 @@
    }
   },
   "setting.lock.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -5817,6 +6317,7 @@
    }
   },
   "setting.reset": {
+   "plane": "control",
    "mode": "self",
    "effect": "self_service",
    "confirm": "none",
@@ -5836,6 +6337,7 @@
    }
   },
   "setting.set": {
+   "plane": "control",
    "mode": "self",
    "effect": "self_service",
    "confirm": "none",
@@ -5855,6 +6357,7 @@
    }
   },
   "setting.show": {
+   "plane": "control",
    "mode": "self",
    "effect": "read",
    "confirm": "none",
@@ -5874,6 +6377,7 @@
    }
   },
   "setting.system.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -5893,6 +6397,7 @@
    }
   },
   "setting.system.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5912,6 +6417,7 @@
    }
   },
   "sshd.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -5932,6 +6438,7 @@
    }
   },
   "sshd.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -5952,6 +6459,7 @@
    }
   },
   "sshkey.add": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -5973,6 +6481,7 @@
    }
   },
   "sshkey.disable": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -5994,6 +6503,7 @@
    }
   },
   "sshkey.enable": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -6015,6 +6525,7 @@
    }
   },
   "sshkey.generate": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -6036,6 +6547,7 @@
    }
   },
   "sshkey.list": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "read",
@@ -6060,6 +6572,7 @@
    }
   },
   "sshkey.prune": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -6081,6 +6594,7 @@
    }
   },
   "sshkey.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -6102,6 +6616,7 @@
    }
   },
   "sshkey.rotate": {
+   "plane": "control",
    "mode": "authorized",
    "explicit_only": true,
    "effect": "write",
@@ -6123,6 +6638,7 @@
    }
   },
   "sso.account.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -6142,6 +6658,7 @@
    }
   },
   "sso.account.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -6161,6 +6678,7 @@
    }
   },
   "sso.account.groups.set": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -6180,6 +6698,7 @@
    }
   },
   "sso.account.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -6202,6 +6721,7 @@
    }
   },
   "sso.key.rotate": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -6221,6 +6741,7 @@
    }
   },
   "sso.oidc.client.create": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -6240,6 +6761,7 @@
    }
   },
   "sso.oidc.client.delete": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -6259,6 +6781,7 @@
    }
   },
   "sso.oidc.client.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -6281,6 +6804,7 @@
    }
   },
   "sso.oidc.key.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -6303,6 +6827,7 @@
    }
   },
   "sso.oidc.key.rotate": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -6322,6 +6847,7 @@
    }
   },
   "sso.session.list": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -6344,6 +6870,7 @@
    }
   },
   "sso.session.revoke": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
@@ -6363,6 +6890,7 @@
    }
   },
   "state.accounts": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6383,6 +6911,7 @@
    }
   },
   "state.authkeys": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6403,6 +6932,7 @@
    }
   },
   "state.backup.stream": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6423,6 +6953,7 @@
    }
   },
   "state.candidates": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6443,6 +6974,7 @@
    }
   },
   "state.collect": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6463,6 +6995,7 @@
    }
   },
   "state.docker.inventory": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6483,6 +7016,7 @@
    }
   },
   "state.ext": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6503,6 +7037,7 @@
    }
   },
   "state.ext.task": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6523,6 +7058,7 @@
    }
   },
   "state.host": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6543,6 +7079,7 @@
    }
   },
   "state.host.telemetry": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6563,6 +7100,7 @@
    }
   },
   "state.host.top": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6583,6 +7121,7 @@
    }
   },
   "state.logs": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6603,6 +7142,7 @@
    }
   },
   "state.object": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6623,6 +7163,7 @@
    }
   },
   "state.owned": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6643,6 +7184,7 @@
    }
   },
   "state.process": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6663,10 +7205,12 @@
    }
   },
   "state.restore.stream": {
+   "plane": "host",
    "mode": "internal",
-   "effect": "read",
+   "effect": "write",
    "confirm": "none",
    "stream": true,
+   "session": true,
    "sensitive": false,
    "node_local": true,
    "resource": {
@@ -6683,6 +7227,7 @@
    }
   },
   "state.roots": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6703,6 +7248,7 @@
    }
   },
   "state.runtimes": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6723,6 +7269,7 @@
    }
   },
   "state.service": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6743,6 +7290,7 @@
    }
   },
   "state.sshd": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6763,6 +7311,7 @@
    }
   },
   "state.stats": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6783,6 +7332,7 @@
    }
   },
   "state.target": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6803,6 +7353,7 @@
    }
   },
   "state.units": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6823,6 +7374,7 @@
    }
   },
   "system.agent.settings": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -6843,6 +7395,7 @@
    }
   },
   "system.cert.keygen": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6863,8 +7416,9 @@
    }
   },
   "system.cert.place": {
+   "plane": "host",
    "mode": "internal",
-   "effect": "read",
+   "effect": "write",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
@@ -6883,8 +7437,9 @@
    }
   },
   "system.cert.prune": {
+   "plane": "host",
    "mode": "internal",
-   "effect": "read",
+   "effect": "write",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
@@ -6903,6 +7458,7 @@
    }
   },
   "system.channel.certs": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -6923,6 +7479,7 @@
    }
   },
   "system.config.show": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -6943,6 +7500,7 @@
    }
   },
   "system.control.rekey": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -6963,8 +7521,9 @@
    }
   },
   "system.control.rekey.promote": {
+   "plane": "host",
    "mode": "internal",
-   "effect": "read",
+   "effect": "write",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
@@ -6983,6 +7542,7 @@
    }
   },
   "system.control.restart": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
@@ -7003,6 +7563,7 @@
    }
   },
   "system.events": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -7026,6 +7587,7 @@
    }
   },
   "system.health": {
+   "plane": "host",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -7046,6 +7608,7 @@
    }
   },
   "system.remote.verify": {
+   "plane": "host",
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
@@ -7066,6 +7629,7 @@
    }
   },
   "system.status": {
+   "plane": "control",
    "mode": "authorized",
    "effect": "read",
    "confirm": "none",
@@ -7855,7 +8419,8 @@
     "managed",
     "adopted"
    ],
-   "artifact": true
+   "artifact": true,
+   "host_capability": true
   },
   {
    "kind": "docker",
@@ -7865,7 +8430,8 @@
    "home_origins": [
     "managed"
    ],
-   "artifact": false
+   "artifact": false,
+   "host_capability": true
   },
   {
    "kind": "kube",
@@ -7875,9 +8441,177 @@
    "home_origins": [
     "managed"
    ],
-   "artifact": false
+   "artifact": false,
+   "host_capability": true
   }
  ],
+ "envelopes": {
+  "error": [
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": false
+   }
+  ],
+  "request": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "params",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "via",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "confirm",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "contract",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "acting",
+    "type": {
+     "kind": "ref",
+     "ref": "Acting"
+    },
+    "optional": true
+   },
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "response": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ok",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "result",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "ref",
+     "ref": "Error"
+    },
+    "optional": true
+   },
+   {
+    "name": "more",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "request_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "authz_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "session_input": [
+   {
+    "name": "data",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "rows",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "cols",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "eof",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ]
+ },
  "types": {
   "APITokenCreateParams": [
    {
@@ -8852,6 +9586,52 @@
      "kind": "integer"
     },
     "optional": false
+   }
+  ],
+  "Acting": [
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "uid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "host",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "via",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "grant",
+    "type": {
+     "kind": "ref",
+     "ref": "Grant"
+    },
+    "optional": false
+   },
+   {
+    "name": "control",
+    "type": {
+     "kind": "ref",
+     "ref": "Control"
+    },
+    "optional": true
    }
   ],
   "AgentSettings": [
@@ -10316,7 +11096,7 @@
     "type": {
      "kind": "boolean"
     },
-    "optional": false
+    "optional": true
    }
   ],
   "BackupTargetInfo": [
@@ -10587,7 +11367,7 @@
     "type": {
      "kind": "boolean"
     },
-    "optional": false
+    "optional": true
    }
   ],
   "BuiltinListResult": [
@@ -11351,19 +12131,6 @@
     "optional": false
    }
   ],
-  "ComposeHistoryResult": [
-   {
-    "name": "versions",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "ComposeVersionInfo"
-     }
-    },
-    "optional": false
-   }
-  ],
   "ComposeImportParams": [
    {
     "name": "name",
@@ -11387,7 +12154,7 @@
      "kind": "array",
      "elem": {
       "kind": "ref",
-      "ref": "ComposeVersionInfo"
+      "ref": "ConfigVersionInfo"
      }
     },
     "optional": false
@@ -11537,6 +12304,29 @@
     "optional": false
    }
   ],
+  "ComposePreviewParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "ComposeSetParams": [
    {
     "name": "name",
@@ -11560,11 +12350,18 @@
     "optional": false
    },
    {
-    "name": "expect_version",
+    "name": "expect_revision",
     "type": {
      "kind": "integer"
     },
     "optional": false
+   },
+   {
+    "name": "expect_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "note",
@@ -11572,145 +12369,6 @@
      "kind": "string"
     },
     "optional": true
-   }
-  ],
-  "ComposeShowParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
-   }
-  ],
-  "ComposeVersionInfo": [
-   {
-    "name": "version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "path",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "sha256",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "size",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "source",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "author",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "note",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "created_at",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "ComposeVersionResult": [
-   {
-    "name": "version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "path",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "sha256",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "size",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "source",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "author",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "note",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "created_at",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "text",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
    }
   ],
   "Cond": [
@@ -11828,6 +12486,483 @@
     "type": {
      "kind": "ref",
      "ref": "InCmp"
+    },
+    "optional": true
+   }
+  ],
+  "ConfigDiffHunk": [
+   {
+    "name": "old_start",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "old_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "new_start",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "new_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "lines",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ConfigDiffLine"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ConfigDiffLine": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ConfigDiffPlan": [
+   {
+    "name": "domain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "expected_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expected_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "proposed_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "changed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "added",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "removed",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "truncated",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "redacted_lines",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "unified_diff",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hunks",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ConfigDiffHunk"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "risk_level",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "issues",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ConfigValidationIssue"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "stateless",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "ConfigHistoryResult": [
+   {
+    "name": "domain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "versions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ConfigVersionInfo"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "has_more",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "next_before",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "ConfigValidationIssue": [
+   {
+    "name": "severity",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "message",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ConfigVersionInfo": [
+   {
+    "name": "domain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "author",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ConfigVersionResult": [
+   {
+    "name": "domain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "author",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "Control": [
+   {
+    "name": "allow",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "rule",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "ref",
+     "ref": "FieldSet"
+    },
+    "optional": false
+   },
+   {
+    "name": "authz_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "resource_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "adopt",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "apply",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "show",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "boolean"
+     }
     },
     "optional": true
    }
@@ -13364,6 +14499,23 @@
    }
   ],
   "Empty": [],
+  "Error": [
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": false
+   }
+  ],
   "Event": [
    {
     "name": "seq",
@@ -14529,6 +15681,45 @@
     "optional": true
    }
   ],
+  "GatewayApplyParams": [
+   {
+    "name": "expect_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "expect_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "GatewayHistoryParams": [
+   {
+    "name": "before_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "GatewayPlacedCert": [
    {
     "name": "name",
@@ -14566,6 +15757,56 @@
     "optional": true
    }
   ],
+  "GatewayPreviewParams": [
+   {
+    "name": "sites",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "GatewaySite"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "rollback_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "GatewayRollbackParams": [
+   {
+    "name": "target_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "GatewayRoute": [
    {
     "name": "path",
@@ -14580,6 +15821,15 @@
      "kind": "string"
     },
     "optional": false
+   }
+  ],
+  "GatewayShowParams": [
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
    }
   ],
   "GatewaySite": [
@@ -14734,6 +15984,44 @@
     "optional": false
    }
   ],
+  "Grant": [
+   {
+    "name": "rule",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fields",
+    "type": {
+     "kind": "ref",
+     "ref": "FieldSet"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "GrantRunAsParams": [
    {
     "name": "name",
@@ -14871,6 +16159,51 @@
      "kind": "string"
     },
     "optional": false
+   }
+  ],
+  "HostCapability": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "flavor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": true
    }
   ],
   "HostGroupFact": [
@@ -15140,6 +16473,20 @@
     "name": "revoked_at",
     "type": {
      "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "session_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "binding_kind",
+    "type": {
+     "kind": "string"
     },
     "optional": true
    }
@@ -17060,16 +18407,6 @@
      "kind": "integer"
     },
     "optional": false
-   },
-   {
-    "name": "capabilities",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
    }
   ],
   "NodeHeartbeatResult": [
@@ -17105,6 +18442,22 @@
      }
     },
     "optional": true
+   }
+  ],
+  "NodeHostCapabilitiesReportParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_capabilities_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
    }
   ],
   "NodeHubEnableParams": [
@@ -17256,12 +18609,27 @@
     "optional": false
    },
    {
-    "name": "capabilities",
+    "name": "host_capabilities",
     "type": {
      "kind": "array",
      "elem": {
-      "kind": "string"
+      "kind": "ref",
+      "ref": "HostCapability"
      }
+    },
+    "optional": false
+   },
+   {
+    "name": "host_capabilities_as_of",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_capabilities_stale",
+    "type": {
+     "kind": "boolean"
     },
     "optional": false
    }
@@ -18367,6 +19735,22 @@
      "ref": "NodeTelemetryPowerCap"
     },
     "optional": true
+   },
+   {
+    "name": "raid",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryRAIDCap"
+    },
+    "optional": true
+   },
+   {
+    "name": "zfs",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryZFSCap"
+    },
+    "optional": true
    }
   ],
   "NodeTelemetryDockerCap": [
@@ -18478,6 +19862,13 @@
    },
    {
     "name": "temp_c",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "power_w",
     "type": {
      "kind": "number"
     },
@@ -18690,6 +20081,84 @@
     "optional": true
    }
   ],
+  "NodeTelemetryRAIDArray": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "level",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "degraded",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "failed",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "sync_action",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryRAIDCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "arrays",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryRAIDArray"
+     }
+    },
+    "optional": true
+   }
+  ],
   "NodeTelemetrySMARTCap": [
    {
     "name": "status",
@@ -18750,6 +20219,13 @@
     "name": "temp_c",
     "type": {
      "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "wear_pct",
+    "type": {
+     "kind": "integer"
     },
     "optional": true
    },
@@ -19386,6 +20862,91 @@
     "optional": true
    }
   ],
+  "NodeTelemetryZFSCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "pools",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryZFSPool"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryZFSPool": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "health",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "degraded",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "size_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "alloc_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "free_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "frag_pct",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "NodeTokenCreateParams": [
    {
     "name": "kind",
@@ -19644,6 +21205,20 @@
     "optional": false
    },
    {
+    "name": "job_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
     "name": "ok",
     "type": {
      "kind": "boolean"
@@ -19804,49 +21379,11 @@
     "optional": true
    },
    {
-    "name": "url",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "locale",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "headers",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
-   },
-   {
-    "name": "payload_template",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "signing_secret",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
     "name": "config",
     "type": {
      "kind": "unknown"
     },
-    "optional": true
+    "optional": false
    },
    {
     "name": "secret",
@@ -19895,42 +21432,11 @@
     "optional": false
    },
    {
-    "name": "url",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "locale",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "headers",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
-   },
-   {
-    "name": "payload_template",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
     "name": "config",
     "type": {
      "kind": "unknown"
     },
-    "optional": true
+    "optional": false
    },
    {
     "name": "has_secret",
@@ -20014,44 +21520,6 @@
    },
    {
     "name": "state",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "url",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "locale",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "headers",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
-   },
-   {
-    "name": "payload_template",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "signing_secret",
     "type": {
      "kind": "string"
     },
@@ -23200,6 +24668,52 @@
     "optional": true
    }
   ],
+  "ServiceConfigHistoryParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "before_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "ServiceConfigShowParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "ServiceCreateParams": [
    {
     "name": "name",
@@ -26004,6 +27518,36 @@
     "optional": true
    }
   ],
+  "UnitApplyParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "UnitFact": [
    {
     "name": "unit",
@@ -26049,6 +27593,30 @@
    },
    {
     "name": "main_pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "UnitPreviewParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "spec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceSpec"
+    },
+    "optional": true
+   },
+   {
+    "name": "rollback_revision",
     "type": {
      "kind": "integer"
     },
@@ -27065,6 +28633,14 @@
    "text": {
     "en": "Jit grant {grant} not found",
     "zh-CN": "找不到即时授权 {grant}"
+   }
+  },
+  {
+   "key": "err.detail.access.jit_session_required",
+   "params": [],
+   "text": {
+    "en": "A JIT grant requires a binding session",
+    "zh-CN": "即时授权需要绑定会话"
    }
   },
   {
@@ -28165,6 +29741,19 @@
    "text": {
     "en": "The command failed",
     "zh-CN": "命令执行失败"
+   }
+  },
+  {
+   "key": "err.detail.config.unsupported_domain",
+   "params": [
+    {
+     "name": "domain",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Unsupported configuration versioning domain {domain}",
+    "zh-CN": "不支持的配置版本域 {domain}"
    }
   },
   {
@@ -30513,6 +32102,23 @@
    }
   },
   {
+   "key": "err.detail.gateway.config_version_conflict",
+   "params": [
+    {
+     "name": "expect",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Gateway configuration version conflict: current revision is {version}, expected {expect}",
+    "zh-CN": "网关配置版本冲突：当前版本为 {version}，预期为 {expect}"
+   }
+  },
+  {
    "key": "err.detail.gateway.configuration_line_uses_the_plac",
    "params": [
     {
@@ -30716,6 +32322,22 @@
    "text": {
     "en": "Host {host} is served by both {both} and {value}",
     "zh-CN": "主机 {host} 同时由 {both} 和 {value} 提供"
+   }
+  },
+  {
+   "key": "err.detail.gateway.invalid_revision",
+   "params": [],
+   "text": {
+    "en": "Invalid gateway configuration revision",
+    "zh-CN": "无效的网关配置版本号"
+   }
+  },
+  {
+   "key": "err.detail.gateway.invalid_snapshot",
+   "params": [],
+   "text": {
+    "en": "Invalid gateway configuration snapshot",
+    "zh-CN": "无效的网关配置快照"
    }
   },
   {
@@ -31146,6 +32768,78 @@
    "text": {
     "en": "The builtin service root {root} stays managed",
     "zh-CN": "内置服务根 {root} 保持受管"
+   }
+  },
+  {
+   "key": "err.detail.host.capabilities_json",
+   "params": [],
+   "text": {
+    "en": "Host capabilities JSON is invalid",
+    "zh-CN": "宿主能力 JSON 无效"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_absent",
+   "params": [
+    {
+     "name": "runtime",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Host capability {runtime} has not been observed",
+    "zh-CN": "尚未观测到宿主能力 {runtime}"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_kind_duplicate",
+   "params": [
+    {
+     "name": "runtime",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Duplicate capability kind {runtime}",
+    "zh-CN": "重复的能力种类 {runtime}"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_kind_required",
+   "params": [],
+   "text": {
+    "en": "Capability kind required",
+    "zh-CN": "需要能力种类"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_not_ready",
+   "params": [
+    {
+     "name": "runtime",
+     "kind": "text"
+    },
+    {
+     "name": "state",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Host capability {runtime} is {state}; ready is required",
+    "zh-CN": "宿主能力 {runtime} 处于 {state}，需要 ready"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_state",
+   "params": [
+    {
+     "name": "state",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Unknown capability state {state}",
+    "zh-CN": "未知的能力状态 {state}"
    }
   },
   {
@@ -35854,6 +37548,14 @@
    }
   },
   {
+   "key": "err.detail.node.work_lease_owner_mismatch",
+   "params": [],
+   "text": {
+    "en": "Work lease owner mismatch",
+    "zh-CN": "工作租约归属节点不匹配"
+   }
+  },
+  {
    "key": "err.detail.not_found",
    "params": [],
    "text": {
@@ -37550,6 +39252,27 @@
    "text": {
     "en": "Compose version {version}",
     "zh-CN": "compose 版本 {version}"
+   }
+  },
+  {
+   "key": "err.detail.service.config_version_conflict",
+   "params": [
+    {
+     "name": "expect",
+     "kind": "text"
+    },
+    {
+     "name": "target",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Configuration version conflict for {target}: current revision is {version}, expected {expect}",
+    "zh-CN": "{target} 配置版本冲突：当前版本为 {version}，预期为 {expect}"
    }
   },
   {
@@ -40524,14 +42247,6 @@
    "text": {
     "en": "Only.service units whose names do not start with “airctl” can be adopted",
     "zh-CN": "只能收养名字不以 “airctl” 开头的.service 单元"
-   }
-  },
-  {
-   "key": "err.detail.service.spec_required",
-   "params": [],
-   "text": {
-    "en": "A service spec is required",
-    "zh-CN": "需要服务规格"
    }
   },
   {

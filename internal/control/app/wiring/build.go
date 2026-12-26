@@ -44,13 +44,16 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sso"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 )
 
 type policyGrantAuthorizer struct{ pdp *authz.PDP }
@@ -161,6 +164,7 @@ type App struct {
 	Telemetry    *telemetry.Hub
 	JIT          *jit.Module
 	Backup       *backup.Module
+	Outbox       *outbox.Relay
 	link         machine.Link
 	finish       map[string]module.Finisher
 	log          *slog.Logger
@@ -222,7 +226,7 @@ func Build(d Deps) (*App, error) {
 	return assemble(d, true)
 }
 
-func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, planner *machine.Planner, disp *dispatch.Dispatcher) []part {
+func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, planner *machine.Planner, disp *dispatch.Dispatcher, ctlOutbox *outbox.Relay) []part {
 	env := module.Env{Clock: d.Clock, IDs: d.IDs}
 	// Late-binding hook slot breaks the single runtime callback edge
 	// (service restore confirm -> node.Module) while keeping construction a strict DAG.
@@ -232,13 +236,19 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 		{
 			contract: module.Contract{
 				Name:     "control.adapters",
-				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.directory", "passwords", "sealer", "signing.keys", "notify.senders", "gateway.adapter", "acme.client", "host.metrics.stream"},
+				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.capabilities.runtime", "host.directory", "passwords", "sealer", "signing.keys", "notify.senders", "gateway.adapter", "acme.client", "host.metrics.stream"},
 			},
 			build: func(r *registry) any {
 				r.provide("control.store", d.Store)
 				r.provide("clock", d.Clock)
 				r.provide("ids", d.IDs)
 				r.provide("machine.link", d.Daemon)
+				hostCaps := module.RuntimeListCapabilitySource{}
+				if d.Daemon != nil {
+					daemon := d.Daemon
+					hostCaps.List = daemon.Runtimes
+				}
+				r.provide("host.capabilities.runtime", module.HostCapabilityProber(hostCaps))
 				r.provide("host.directory", d.Hosts)
 				r.provide("passwords", d.Passwords)
 				r.provide("sealer", d.Sealer)
@@ -428,6 +438,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				m := &notify.Module{
 					Env:         env,
 					Store:       need[port.UnitOfWork[notify.Repo]](r, "notification.repository"),
+					Outbox:      ctlOutbox,
 					Sealer:      need[port.Sealer](r, "sealer"),
 					Members:     need[*policy.Module](r, "policy.members"),
 					Summary:     az.Summary,
@@ -517,6 +528,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				return monitor.New(&monitor.Module{
 					Env:       env,
 					Store:     View(need[port.Store](r, "control.store"), func(tx port.Tx) monitor.Repo { return tx }),
+					Outbox:    ctlOutbox,
 					Notifier:  need[*notify.Module](r, "notifications.send"),
 					Events:    need[*events.Log](r, "events.publisher"),
 					Values:    need[*setting.Module](r, "setting.values"),
@@ -675,7 +687,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 			contract: module.Contract{
 				Name:     "telemetry",
 				Owns:     []string{"node.telemetry"},
-				Provides: []string{"node.telemetry", "node.telemetry.sink"},
+				Provides: []string{"node.telemetry", "node.telemetry.sink", "host.capabilities.telemetry"},
 				Requires: []string{"control.store", "clock", "host.metrics.stream", "node.directory.read", "notifications.send"},
 			},
 			build: func(r *registry) any {
@@ -684,6 +696,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				note := need[*notify.Module](r, "notifications.send")
 				h := telemetry.NewHub(0)
 				h.Clock = need[clock.Clock](r, "clock")
+				h.Log = d.Log
 				if st != nil {
 					h.Store = View(st, func(tx port.Tx) port.TelemetryRepo { return tx })
 				}
@@ -733,7 +746,25 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				}
 				r.provide("node.telemetry", h)
 				r.provide("node.telemetry.sink", telemetrySinkBundle{ingest: h.Ingest, reconcile: h.ReconcileLocal})
+				r.provide("host.capabilities.telemetry", module.HostCapabilityProber(h))
 				return h
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "host.capabilities",
+				Provides: []string{"host.capabilities.read"},
+				Requires: []string{"host.capabilities.runtime", "host.capabilities.telemetry"},
+			},
+			build: func(r *registry) any {
+				src := module.CompositeHostCapabilitySource{
+					Probers: []module.HostCapabilityProber{
+						need[module.HostCapabilityProber](r, "host.capabilities.runtime"),
+						need[module.HostCapabilityProber](r, "host.capabilities.telemetry"),
+					},
+				}
+				r.provide("host.capabilities.read", module.HostCapabilitySource(src))
+				return src
 			},
 		},
 		{
@@ -745,12 +776,73 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 			},
 			build: func(r *registry) any {
 				dir := need[nodeDirReader](r, "node.directory.read")
+				st := need[port.Store](r, "control.store")
+				live := &jit.LiveSessions{}
+				clk := need[clock.Clock](r, "clock")
 				return &jit.Module{
-					Env:   env,
-					Store: View(need[port.Store](r, "control.store"), func(tx port.Tx) jit.Repo { return tx }),
+					Env:         env,
+					Store:       View(st, func(tx port.Tx) jit.Repo { return tx }),
+					RequireNode: need[*node.Module](r, "node.directory.read").RequireKnownNode,
+					Live:        live,
+					BindingAlive: func(ctx context.Context, b djit.Binding) (bool, error) {
+						switch b.Kind {
+						case djit.BindingLogin:
+							var sess port.Session
+							err := st.Read(ctx, func(tx port.Tx) error {
+								var e error
+								sess, e = tx.SessionByID(b.ID)
+								return e
+							})
+							if err != nil {
+								if fault.KindOf(err) == fault.NotFound {
+									return false, nil
+								}
+								return false, err
+							}
+							return sess.ExpiresAt > clk.Now().Unix(), nil
+						case djit.BindingToken:
+							var tok port.APIToken
+							err := st.Read(ctx, func(tx port.Tx) error {
+								var e error
+								tok, e = tx.APITokenByID(b.ID)
+								return e
+							})
+							if err != nil {
+								if fault.KindOf(err) == fault.NotFound {
+									return false, nil
+								}
+								return false, err
+							}
+							if tok.RevokedAt > 0 {
+								return false, nil
+							}
+							if tok.ExpiresAt > 0 && tok.ExpiresAt <= clk.Now().Unix() {
+								return false, nil
+							}
+							return true, nil
+						default:
+							return false, nil
+						}
+					},
+					AccountActive: func(ctx context.Context, account string) (bool, error) {
+						if account == "root" {
+							return true, nil
+						}
+						var a port.Account
+						var ok bool
+						err := st.Read(ctx, func(tx port.Tx) error {
+							var e error
+							a, ok, e = tx.Account(account)
+							return e
+						})
+						if err != nil {
+							return false, err
+						}
+						return ok && !a.Disabled, nil
+					},
 					Escalator: &jit.PlanEscalator{
 						Link:  need[machine.Link](r, "machine.link"),
-						Clock: need[clock.Clock](r, "clock"),
+						Clock: clk,
 						IDs:   need[ids.IDs](r, "ids"),
 						IsLocal: func(nodeID string) bool {
 							if nodeID == "" || nodeID == dn.LocalNodeID {
@@ -831,7 +923,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				Name:     "node",
 				Owns:     []string{"node.directory", "node.tokens", "node.desired", "node.sync-jobs", "node.restore-jobs", "node.platform-keys"},
 				Provides: []string{"node.operations"},
-				Requires: []string{"control.store", "clock", "ids", "host.metrics.stream", "service.inventory.read", "node.telemetry.sink", "sso.ticket-keys", "policy.roles", "setting.values", "gateway.operations", "notifications.forward", "notifications.forward.source"},
+				Requires: []string{"control.store", "clock", "ids", "host.metrics.stream", "service.inventory.read", "host.capabilities.read", "node.telemetry.sink", "sso.ticket-keys", "policy.roles", "setting.values", "gateway.operations", "notifications.forward", "notifications.forward.source"},
 			},
 			build: func(r *registry) any {
 				st := need[port.Store](r, "control.store")
@@ -845,6 +937,8 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 					SyncSSOKeys:            ssoMod.SyncVerifyKeys,
 					RunHostMetrics:         need[func(context.Context, time.Duration, func([]byte) error) error](r, "host.metrics.stream"),
 					Inventory:              need[node.InventorySource](r, "service.inventory.read"),
+					HostCapabilities:       need[module.HostCapabilitySource](r, "host.capabilities.read"),
+					Log:                    d.Log,
 					Telemetry:              sink.ingest,
 					OnLocalTelemetryChange: sink.reconcile,
 					NotifyForward:          need[node.NotifyForwardReceiver](r, "notifications.forward"),
@@ -915,7 +1009,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 // controlContracts derives the declared capability graph directly from parts
 // so contracts and runtime assembly share a single source of truth.
 func controlContracts() []module.Contract {
-	parts := controlPartsWith(Deps{}, &opMetas{}, &cert.Challenges{}, &machine.Planner{}, &dispatch.Dispatcher{})
+	parts := controlPartsWith(Deps{}, &opMetas{}, &cert.Challenges{}, &machine.Planner{}, &dispatch.Dispatcher{}, nil)
 	out := make([]module.Contract, len(parts))
 	for i, p := range parts {
 		out[i] = p.contract
@@ -941,13 +1035,26 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 		Log:         d.Log,
 	}
 
-	parts := controlPartsWith(d, metas, challenges, planner, disp)
+	var ctlOutbox *outbox.Relay
+	if d.Store != nil && d.Clock != nil && d.IDs != nil {
+		ctlOutbox = outbox.NewRelay(outbox.Config{
+			Store: ctlOutboxStore{store: d.Store},
+			Now:   d.Clock.Now,
+			NewID: d.IDs.New,
+			Log:   d.Log,
+		})
+	}
+	parts := controlPartsWith(d, metas, challenges, planner, disp, ctlOutbox)
 	reg, err := assembleParts(parts)
 	if err != nil {
 		return nil, err
 	}
+	disp.HostCaps = need[module.HostCapabilitySource](reg, "host.capabilities.read")
 
 	note := partOf[*notify.Module](reg, "notify")
+	if ctlOutbox != nil {
+		note.RegisterOutbox(ctlOutbox)
+	}
 
 	id := partOf[*identity.Module](reg, "identity")
 	ssoMod := partOf[*sso.Module](reg, "sso")
@@ -966,6 +1073,9 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	rec := partOf[*reconcile.Module](reg, "reconcile")
 	gw := partOf[*gateway.Module](reg, "gateway")
 	mon := partOf[*monitor.Module](reg, "monitor")
+	if ctlOutbox != nil {
+		mon.RegisterOutbox(ctlOutbox)
+	}
 	certs := partOf[*cert.Module](reg, "cert")
 	pluginModule := partOf[*plugin.Module](reg, "plugin")
 	nodeMod := partOf[*node.Module](reg, "node")
@@ -1048,6 +1158,23 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	if err := feed.ValidateHandlers(handlers, feed.ConsumedEvents(rec.Kinds())); err != nil {
 		return nil, err
 	}
+	if id != nil && jitMod != nil {
+		id.OnSessionsEnded = func(ctx context.Context, sessionIDs []string) error {
+			var errs []error
+			for _, sid := range sessionIDs {
+				if err := jitMod.RevokeBinding(ctx, djit.BindingLogin, sid); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			return errors.Join(errs...)
+		}
+		id.OnAccountEnded = func(ctx context.Context, account string) error {
+			return jitMod.RevokeByAccount(ctx, account)
+		}
+		id.OnTokenEnded = func(ctx context.Context, tokenID string) error {
+			return jitMod.RevokeBinding(ctx, djit.BindingToken, tokenID)
+		}
+	}
 	return &App{
 		Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd,
 		Reconcile: rec, Gateway: gw, Audit: auditLog, Planner: planner,
@@ -1057,7 +1184,7 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 			secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations(),
 		},
 		Redeliveries: svcs, Discovery: disc, log: d.Log,
-		Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod, Backup: backupMod,
+		Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod, Backup: backupMod, Outbox: ctlOutbox,
 	}, nil
 }
 
@@ -1118,4 +1245,42 @@ func completeWith(ops map[api.Op]module.OpDef, checkContractOpMeta bool) error {
 
 func noResource(l module.ResourceLoader) bool {
 	return reflect.ValueOf(l).Pointer() == reflect.ValueOf(module.NoResource).Pointer()
+}
+
+type ctlOutboxStore struct{ store port.Store }
+
+func (s ctlOutboxStore) ClaimDueOutbox(ctx context.Context, now int64, leaseToken string, leaseUntil int64, limit int) ([]outbox.Record, error) {
+	var out []outbox.Record
+	err := s.store.Write(ctx, func(tx port.Tx) error {
+		var err error
+		out, err = tx.ClaimDueOutbox(now, leaseToken, leaseUntil, limit)
+		return err
+	})
+	return out, err
+}
+
+func (s ctlOutboxStore) MarkOutboxSent(ctx context.Context, id, leaseToken string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error { return tx.MarkOutboxSent(id, leaseToken, now) })
+}
+
+func (s ctlOutboxStore) MarkOutboxRetry(ctx context.Context, id, leaseToken string, attempts int, nextAttemptAt int64, lastErr string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error {
+		return tx.MarkOutboxRetry(id, leaseToken, attempts, nextAttemptAt, lastErr, now)
+	})
+}
+
+func (s ctlOutboxStore) MarkOutboxDead(ctx context.Context, id, leaseToken string, attempts int, lastErr string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error {
+		return tx.MarkOutboxDead(id, leaseToken, attempts, lastErr, now)
+	})
+}
+
+func (s ctlOutboxStore) ResetLeasedOutbox(ctx context.Context, now int64) (int64, error) {
+	var n int64
+	err := s.store.Write(ctx, func(tx port.Tx) error {
+		var err error
+		n, err = tx.ResetLeasedOutbox(now)
+		return err
+	})
+	return n, err
 }

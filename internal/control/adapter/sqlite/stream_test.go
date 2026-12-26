@@ -2,8 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -13,15 +11,8 @@ import (
 // source seq is ignored; the control service's own events have no source
 // seq and are all kept.
 func TestAgentEventCopiedOnce(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "airctl")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(filepath.Join(dir, "ctl.db"), "k1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	t.Parallel()
+	s := openTestDB(t, "k1")
 	for i, e := range []port.Event{
 		{TS: 1, Source: port.SourceAgent, SourceSeq: 7, Kind: "plan.applied", Subject: "web"},
 		{TS: 2, Source: port.SourceAgent, SourceSeq: 7, Kind: "plan.applied", Subject: "web"},

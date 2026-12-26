@@ -299,6 +299,9 @@ func newParams(op api.Op, raw json.RawMessage) (any, error) {
 	case api.OpNodeInventoryReport:
 		var p api.NodeInventoryReportParams
 		return &p, api.DecodeStrict(raw, &p)
+	case api.OpNodeHostCapabilitiesReport:
+		var p api.NodeHostCapabilitiesReportParams
+		return &p, api.DecodeStrict(raw, &p)
 	case api.OpNodeDesiredGet:
 		var p api.NodeDesiredGetParams
 		return &p, api.DecodeStrict(raw, &p)
@@ -483,6 +486,10 @@ func (p *MuxSessionPeer) DesiredAck(ctx context.Context, params api.NodeDesiredA
 
 func (p *MuxSessionPeer) InventoryReport(ctx context.Context, params api.NodeInventoryReportParams) error {
 	return p.call(ctx, api.OpNodeInventoryReport, params, &api.OpResult{})
+}
+
+func (p *MuxSessionPeer) HostCapabilitiesReport(ctx context.Context, params api.NodeHostCapabilitiesReportParams) error {
+	return p.call(ctx, api.OpNodeHostCapabilitiesReport, params, &api.OpResult{})
 }
 
 func (p *MuxSessionPeer) NotifyReport(ctx context.Context, params api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error) {

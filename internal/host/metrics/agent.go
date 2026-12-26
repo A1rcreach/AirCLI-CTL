@@ -45,7 +45,7 @@ type Agent struct {
 	Clock        clock.Clock
 	SlowInterval time.Duration
 	CapInterval  time.Duration
-	Probes       spi.HostCapabilityProber
+	Probes       spi.HostTelemetryProber
 	Readers      Readers
 
 	seq atomic.Uint64

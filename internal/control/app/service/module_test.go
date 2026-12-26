@@ -17,6 +17,7 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/cfgver"
 )
 
 // trace is the order things happen in across the fakes.
@@ -31,36 +32,81 @@ type repo struct {
 	apps     map[string]svc.Grants
 	pending  map[string]port.Pending
 	queue    map[port.Redelivery]bool // CreatedAt 0
-	compose  []port.ComposeVersion
+	cfgvers  []port.ConfigVersion
 }
 
-func (r *repo) ComposeVersions(service string) ([]port.ComposeVersion, error) {
-	var out []port.ComposeVersion
-	for i := len(r.compose) - 1; i >= 0; i-- {
-		if v := r.compose[i]; v.Service == service {
-			v.Text = ""
-			out = append(out, v)
-		}
+func (r *repo) ListConfigVersions(domain, target string, f port.ConfigVersionFilter) (port.ConfigVersionPage, error) {
+	if !cfgver.ValidDomain(cfgver.Domain(domain)) {
+		return port.ConfigVersionPage{}, fault.Invalid
 	}
-	return out, nil
+	limit := cfgver.ClampLimit(f.Limit)
+	var matching []port.ConfigVersion
+	for i := len(r.cfgvers) - 1; i >= 0; i-- {
+		v := r.cfgvers[i]
+		if v.Domain != domain || v.Target != target {
+			continue
+		}
+		if f.Path != "" && v.Path != f.Path {
+			continue
+		}
+		matching = append(matching, v)
+	}
+	total := len(matching)
+	out := []port.ConfigVersion{}
+	for _, v := range matching {
+		if f.BeforeRevision > 0 && v.Revision >= f.BeforeRevision {
+			continue
+		}
+		v.Text = ""
+		out = append(out, v)
+	}
+	hasMore := false
+	nextBefore := 0
+	if len(out) > limit {
+		hasMore = true
+		out = out[:limit]
+		nextBefore = out[len(out)-1].Revision
+	}
+	return port.ConfigVersionPage{Versions: out, Total: total, HasMore: hasMore, NextBefore: nextBefore}, nil
 }
-func (r *repo) ComposeVersion(service string, version int) (port.ComposeVersion, error) {
-	for i := len(r.compose) - 1; i >= 0; i-- {
-		if v := r.compose[i]; v.Service == service && (version == 0 || v.Version == version) {
+
+func (r *repo) GetConfigVersion(domain, target string, revision int) (port.ConfigVersion, error) {
+	if !cfgver.ValidDomain(cfgver.Domain(domain)) {
+		return port.ConfigVersion{}, fault.Invalid
+	}
+	for i := len(r.cfgvers) - 1; i >= 0; i-- {
+		if v := r.cfgvers[i]; v.Domain == domain && v.Target == target && (revision == 0 || v.Revision == revision) {
 			return v, nil
 		}
 	}
-	return port.ComposeVersion{}, fault.User(fault.NotFound, "err.detail.service.compose_version", map[string]string{"version": fmt.Sprint(version)}, "compose version %d", version)
+	return port.ConfigVersion{}, fault.User(fault.NotFound, "err.detail.service.compose_version", map[string]string{"version": fmt.Sprint(revision)}, "config version %d", revision)
 }
-func (r *repo) AddComposeVersion(v port.ComposeVersion) (int, error) {
-	v.Version = 1
-	for _, o := range r.compose {
-		if o.Service == v.Service && o.Version >= v.Version {
-			v.Version = o.Version + 1
+
+func (r *repo) LatestConfigVersion(domain, target, path string) (port.ConfigVersion, bool, error) {
+	if !cfgver.ValidDomain(cfgver.Domain(domain)) {
+		return port.ConfigVersion{}, false, fault.Invalid
+	}
+	for i := len(r.cfgvers) - 1; i >= 0; i-- {
+		v := r.cfgvers[i]
+		if v.Domain == domain && v.Target == target && (path == "" || v.Path == path) {
+			return v, true, nil
 		}
 	}
-	r.compose = append(r.compose, v)
-	return v.Version, nil
+	return port.ConfigVersion{}, false, nil
+}
+
+func (r *repo) AddConfigVersion(v port.ConfigVersion) (int, error) {
+	if !cfgver.ValidDomain(cfgver.Domain(v.Domain)) {
+		return 0, fault.Invalid
+	}
+	v.Revision = 1
+	for _, o := range r.cfgvers {
+		if o.Domain == v.Domain && o.Target == v.Target && o.Revision >= v.Revision {
+			v.Revision = o.Revision + 1
+		}
+	}
+	r.cfgvers = append(r.cfgvers, v)
+	return v.Revision, nil
 }
 
 func (r *repo) GetService(name string) (svc.Record, error) {
@@ -199,6 +245,9 @@ type machine struct {
 	units map[string]bool
 	// hostRoots, when set, replace the default roots state.host answers.
 	hostRoots []api.ServiceRoot
+	// runtimes, when set, replaces the default all-ready probe used by
+	// host-capability probing in module tests.
+	runtimes *api.RuntimeListResult
 }
 
 func (m *machine) ServiceState(_ context.Context, p api.StateServiceParams) (api.StateServiceResult, error) {
@@ -273,6 +322,17 @@ func (m *machine) Process(context.Context, api.StateProcessParams) (api.ProcessS
 
 func (m *machine) Ext(context.Context, api.ExtCall) (api.ExtAnswer, error) {
 	return api.ExtAnswer{}, fault.User(fault.Unsupported, "err.detail.service.module_tests_extensions", nil, "the module tests have no extensions")
+}
+
+func (m *machine) Runtimes(context.Context) (api.RuntimeListResult, error) {
+	if m.runtimes != nil {
+		return *m.runtimes, nil
+	}
+	return api.RuntimeListResult{Runtimes: map[string]api.RuntimeStatus{
+		"systemd": {State: "ready"},
+		"docker":  {State: "ready"},
+		"kube":    {State: "ready"},
+	}}, nil
 }
 
 func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjectResult, error) {

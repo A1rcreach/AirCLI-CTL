@@ -5,7 +5,6 @@ package system
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -332,7 +331,7 @@ func (m *Module) certPlace(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
-	if err := errors.Join(op.Applied(c.Ctx), op.Commit(c.Ctx)); err != nil {
+	if err := op.Finish(c.Ctx); err != nil {
 		return nil, err
 	}
 	return api.CertPlaceResult{Chain: got.Chain, Key: got.Key, Fingerprint: got.Fingerprint}, nil
@@ -356,7 +355,7 @@ func (m *Module) certPrune(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
-	if err := errors.Join(op.Applied(c.Ctx), op.Commit(c.Ctx)); err != nil {
+	if err := op.Finish(c.Ctx); err != nil {
 		return nil, err
 	}
 	return api.CertPruneResult{Removed: append([]string{}, removed...)}, nil
@@ -375,7 +374,7 @@ func (m *Module) certKeygen(c *module.Call) (any, error) {
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCertKeygen), p.Name, c.Subject.UID, map[string]string{"name": p.Name, "fingerprint": k.Fingerprint}, nil)
 	if err == nil {
 		c.OpID = op.ID()
-		err = errors.Join(op.Prepared(c.Ctx), op.Applied(c.Ctx), op.Commit(c.Ctx))
+		err = op.Finish(c.Ctx)
 	}
 	if err != nil {
 		m.SiteKeys.Drop(k.Handle)

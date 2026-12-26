@@ -22,6 +22,7 @@ import (
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/netguard"
@@ -121,6 +122,9 @@ func (s *Store) objectURL(key string, query url.Values) (string, error) {
 	return base.String(), nil
 }
 
+// escapeS3Key percent-encodes each path segment individually while keeping
+// '/' delimiters intact; objectURL stores this in base.RawPath so sigv4.Sign
+// hashes the exact wire path without double-encoding or collapsing slashes.
 func escapeS3Key(key string) string {
 	if key == "" {
 		return ""
@@ -137,6 +141,9 @@ func (s *Store) doSigned(ctx context.Context, method, key string, query url.Valu
 	if err != nil {
 		return nil, err
 	}
+	// body is an immutable in-memory slice hashed directly before creating a
+	// fresh bytes.Reader, so the signed x-amz-content-sha256 always matches the
+	// exact bytes transmitted on the wire.
 	var reader io.Reader
 	hash := sigv4.EmptyPayloadSHA256
 	if len(body) > 0 {
@@ -211,12 +218,8 @@ func (s *Store) lockHeaders(opts port.PutOptions) map[string]string {
 }
 
 func (s *Store) PutStream(ctx context.Context, key string, r io.Reader, opts port.PutOptions) (port.ObjectMeta, error) {
-	if opts.CreateOnly && s.cond == dbackup.ConditionalUnsupported {
-		if _, found, err := s.Head(ctx, key); err != nil {
-			return port.ObjectMeta{}, err
-		} else if found {
-			return port.ObjectMeta{}, fmt.Errorf("%w: object %q already exists", port.ErrBlobPrecondition, key)
-		}
+	if err := port.CheckCreateOnly(s, opts); err != nil {
+		return port.ObjectMeta{}, err
 	}
 
 	firstBuf := make([]byte, s.partSize)
@@ -233,7 +236,7 @@ func (s *Store) PutStream(ctx context.Context, key string, r io.Reader, opts por
 			md5Sum := md5.Sum(firstBuf)
 			hdrs["Content-MD5"] = base64.StdEncoding.EncodeToString(md5Sum[:])
 		}
-		if opts.CreateOnly && s.cond == dbackup.ConditionalRequired {
+		if opts.CreateOnly {
 			hdrs["If-None-Match"] = "*"
 		}
 		resp, err := s.doSigned(ctx, http.MethodPut, key, nil, firstBuf, hdrs)
@@ -363,7 +366,7 @@ func (s *Store) putMultipart(ctx context.Context, key string, firstBuf []byte, r
 		return port.ObjectMeta{}, err
 	}
 	compHdrs := map[string]string{"Content-Type": "application/xml"}
-	if opts.CreateOnly && s.cond == dbackup.ConditionalRequired {
+	if opts.CreateOnly {
 		compHdrs["If-None-Match"] = "*"
 	}
 	compQ := url.Values{"uploadId": {uploadID}}
@@ -457,8 +460,16 @@ func (s *Store) List(ctx context.Context, prefix string) iter.Seq2[port.ObjectMe
 				yield(port.ObjectMeta{}, err)
 				return
 			}
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+			body, rerr := bounded.ReadAll(resp.Body, 4*1024*1024)
 			_ = resp.Body.Close()
+			if rerr != nil {
+				if errors.Is(rerr, bounded.ErrLimitExceeded) {
+					yield(port.ObjectMeta{}, fmt.Errorf("%w: read list xml: %w", port.ErrBlobPermanent, rerr))
+				} else {
+					yield(port.ObjectMeta{}, fmt.Errorf("read list xml: %w", rerr))
+				}
+				return
+			}
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 				yield(port.ObjectMeta{}, classifyHTTPError(resp.StatusCode, body, false))
 				return
@@ -504,41 +515,71 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 }
 
 type listMultipartUploadsResult struct {
-	Uploads []struct {
+	IsTruncated        bool   `xml:"IsTruncated"`
+	NextKeyMarker      string `xml:"NextKeyMarker"`
+	NextUploadIDMarker string `xml:"NextUploadIdMarker"`
+	Uploads            []struct {
 		Key       string `xml:"Key"`
 		UploadID  string `xml:"UploadId"`
 		Initiated string `xml:"Initiated"`
 	} `xml:"Upload"`
 }
 
+const maxListIncompleteUploadPages = 10000
+
 func (s *Store) ListIncompleteUploads(ctx context.Context, prefix string) ([]port.IncompleteUpload, error) {
-	q := url.Values{"uploads": {""}}
-	if prefix != "" {
-		q.Set("prefix", prefix)
+	var out []port.IncompleteUpload
+	var keyMarker, uploadIDMarker string
+	for page := 0; ; page++ {
+		if page >= maxListIncompleteUploadPages {
+			return nil, fmt.Errorf("%w: s3 list uploads exceeded %d pages", port.ErrBlobPermanent, maxListIncompleteUploadPages)
+		}
+		q := url.Values{"uploads": {""}}
+		if prefix != "" {
+			q.Set("prefix", prefix)
+		}
+		if keyMarker != "" {
+			q.Set("key-marker", keyMarker)
+		}
+		if uploadIDMarker != "" {
+			q.Set("upload-id-marker", uploadIDMarker)
+		}
+		resp, err := s.doSigned(ctx, http.MethodGet, "", q, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		body, rerr := bounded.ReadAll(resp.Body, 2*1024*1024)
+		_ = resp.Body.Close()
+		if rerr != nil {
+			if errors.Is(rerr, bounded.ErrLimitExceeded) {
+				return nil, fmt.Errorf("%w: read uploads xml: %w", port.ErrBlobPermanent, rerr)
+			}
+			return nil, fmt.Errorf("read uploads xml: %w", rerr)
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return nil, classifyHTTPError(resp.StatusCode, body, false)
+		}
+		var res listMultipartUploadsResult
+		if err := xml.Unmarshal(body, &res); err != nil {
+			return nil, fmt.Errorf("%w: parse uploads xml: %v", port.ErrBlobPermanent, err)
+		}
+		for _, u := range res.Uploads {
+			t, _ := time.Parse(time.RFC3339, u.Initiated)
+			out = append(out, port.IncompleteUpload{
+				Key:         u.Key,
+				UploadID:    u.UploadID,
+				InitiatedAt: t,
+			})
+		}
+		if !res.IsTruncated {
+			return out, nil
+		}
+		nextKey, nextUpload := res.NextKeyMarker, res.NextUploadIDMarker
+		if (nextKey == "" && nextUpload == "") || (nextKey == keyMarker && nextUpload == uploadIDMarker) {
+			return nil, fmt.Errorf("%w: s3 list uploads pagination stalled at marker (%q, %q)", port.ErrBlobPermanent, nextKey, nextUpload)
+		}
+		keyMarker, uploadIDMarker = nextKey, nextUpload
 	}
-	resp, err := s.doSigned(ctx, http.MethodGet, "", q, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
-	_ = resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, classifyHTTPError(resp.StatusCode, body, false)
-	}
-	var res listMultipartUploadsResult
-	if err := xml.Unmarshal(body, &res); err != nil {
-		return nil, fmt.Errorf("%w: parse uploads xml: %v", port.ErrBlobPermanent, err)
-	}
-	out := make([]port.IncompleteUpload, 0, len(res.Uploads))
-	for _, u := range res.Uploads {
-		t, _ := time.Parse(time.RFC3339, u.Initiated)
-		out = append(out, port.IncompleteUpload{
-			Key:         u.Key,
-			UploadID:    u.UploadID,
-			InitiatedAt: t,
-		})
-	}
-	return out, nil
 }
 
 func (s *Store) AbortUpload(ctx context.Context, u port.IncompleteUpload) error {
@@ -553,6 +594,13 @@ func (s *Store) AbortUpload(ctx context.Context, u port.IncompleteUpload) error 
 		return nil
 	}
 	return classifyHTTPError(resp.StatusCode, body, false)
+}
+
+// Capabilities reports S3's protocol-level guarantees (If-None-Match: *).
+// Targets configured with conditional_create=unsupported cannot enforce atomic
+// conditional create.
+func (s *Store) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: s.cond != dbackup.ConditionalUnsupported}
 }
 
 func (s *Store) Probe(ctx context.Context) (port.ProbeReport, error) {

@@ -115,6 +115,7 @@ func named[P any](ctx context.Context, name string, params *P) module.TypedCall[
 // uid is its account, an unbound uid or a disabled account is refused;
 // no host group or uid range matters.
 func TestResolve(t *testing.T) {
+	t.Parallel()
 	m, _ := newModule(t)
 	ctx := context.Background()
 	if s, err := m.ResolveUID(ctx, 0); err != nil || s.User != "root" {
@@ -150,6 +151,7 @@ func TestResolve(t *testing.T) {
 // service may sign in; any enabled account with a password can, bound or
 // not.
 func TestLoginAndRepresent(t *testing.T) {
+	t.Parallel()
 	m, clk := newModule(t)
 	ctx := context.Background()
 	ctl := module.Caller{Via: ViaWeb}
@@ -195,6 +197,7 @@ func TestLoginAndRepresent(t *testing.T) {
 // deleted host account is unbound (the role reset of a deleted custom
 // role is the policy module's, in the same transaction).
 func TestAccountChangesRevokeSessions(t *testing.T) {
+	t.Parallel()
 	for _, op := range []func(m *Module) module.Handler{
 		func(m *Module) module.Handler { return m.accountOps()[2].Handler }, // delete
 		func(m *Module) module.Handler { return m.accountOps()[3].Handler }, // disable
@@ -229,6 +232,7 @@ func TestAccountChangesRevokeSessions(t *testing.T) {
 // needs a fresh code (each code works once); removing it needs a code on
 // one's own account, an administrator needs none.
 func TestTOTPBindLoginAndRemove(t *testing.T) {
+	t.Parallel()
 	m, clk := newModule(t)
 	clk.Set(time.Unix(1_700_000_000, 0))
 	ctx := context.Background()
@@ -292,6 +296,7 @@ func TestTOTPBindLoginAndRemove(t *testing.T) {
 // account for 15 minutes, even against the right password; a new
 // password lifts the lock.
 func TestLockoutDefaults(t *testing.T) {
+	t.Parallel()
 	m, clk := newModule(t)
 	clk.Set(time.Unix(1_700_000_000, 0))
 	ctx := context.Background()
@@ -325,6 +330,7 @@ func TestLockoutDefaults(t *testing.T) {
 // TestLockoutHotReload: a changed lockout setting applies to the next
 // failure, with no restart.
 func TestLockoutHotReload(t *testing.T) {
+	t.Parallel()
 	m, clk := newModule(t)
 	clk.Set(time.Unix(1_700_000_000, 0))
 	ctx := context.Background()
@@ -356,6 +362,7 @@ func TestLockoutHotReload(t *testing.T) {
 // TestLockoutConfigurableBounds: the lockout settings default to 5 and
 // 900 s and refuse values outside 3..20 and 60..86400.
 func TestLockoutConfigurableBounds(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		k             setting.Key
 		def, min, max int64
@@ -378,6 +385,7 @@ func TestLockoutConfigurableBounds(t *testing.T) {
 // stored sealed to (identity_accounts, account, totp): the stored value
 // never holds the secret and opens under no other account or purpose.
 func TestTOTPSecretEncryptedAtRest(t *testing.T) {
+	t.Parallel()
 	m, clk := newModule(t)
 	clk.Set(time.Unix(1_700_000_000, 0))
 	ctx := context.Background()
@@ -431,6 +439,7 @@ func (c *countedPasswords) Verify(h, p string) bool { c.verified++; return c.pla
 // each after exactly one password check (a decoy hash for the unknown
 // account), and only the audit reason tells them apart.
 func TestLoginFailureIndistinguishable(t *testing.T) {
+	t.Parallel()
 	m, clk := newModule(t)
 	clk.Set(time.Unix(1_700_000_000, 0))
 	pws := &countedPasswords{}
@@ -493,6 +502,7 @@ func TestLoginFailureIndistinguishable(t *testing.T) {
 }
 
 func TestGroupsAndAttrs(t *testing.T) {
+	t.Parallel()
 	m, _ := newModule(t)
 	ctx := context.Background()
 	root := RootCaller()

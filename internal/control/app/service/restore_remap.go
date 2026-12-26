@@ -23,8 +23,8 @@ func (m *Module) applyRemapsToRecord(c *module.Call, rec svc.Record, remaps []ap
 		return rec, nil
 	}
 	next := rec
-	spec := next.Spec
-	if err := svc.ApplyRestoreRemaps(&spec, apiRemapsToDomain(remaps)); err != nil {
+	spec, err := svc.ApplyRestoreRemaps(next.Spec, apiRemapsToDomain(remaps))
+	if err != nil {
 		return rec, err
 	}
 	others, err := m.List(c.Ctx)

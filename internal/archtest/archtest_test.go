@@ -49,6 +49,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"cmd/tool/bad.go:shell":                                    false,
 		"internal/api/bad.go:version":                              false, // V2 identifier and comment
 		"docs/architecture/x.md:version":                           false,
+		"docs/spec/x.md:version":                                   false,
 		"tools/x/bad.go:layer":                                     false, // a dev tool imports an adapter
 		"cmd/usetool/bad.go:layer":                                 false, // the binary imports a dev tool
 		"internal/adapter/foo/code.go:error-code":                  false, // AIR-* outside api

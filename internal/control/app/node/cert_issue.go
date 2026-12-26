@@ -19,10 +19,12 @@ import (
 
 func toInfo(n dn.Node, now int64) api.NodeInfo {
 	stale := n.InventoryAsOf == 0 || now-n.InventoryAsOf > 300
+	caps, capsAsOf, capsStale := hostCapabilitiesFromNode(n, now)
 	return api.NodeInfo{
 		ID: n.ID, Name: n.Name, Labels: n.Labels, Status: string(n.Status), CertFP: n.CertFP,
 		JoinedAt: n.JoinedAt, LastSeen: n.LastSeen, AppliedGen: n.AppliedGen, PendingGen: n.PendingGen,
-		InventoryAsOf: n.InventoryAsOf, InventoryStale: stale, Capabilities: n.Capabilities,
+		InventoryAsOf: n.InventoryAsOf, InventoryStale: stale,
+		HostCapabilities: caps, HostCapabilitiesAsOf: capsAsOf, HostCapabilitiesStale: capsStale,
 	}
 }
 

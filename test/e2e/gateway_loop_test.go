@@ -60,7 +60,7 @@ func reportReady(w *world.World) {
 // certificate placed.
 func servesWeb(t *testing.T, w *world.World) bool {
 	t.Helper()
-	return strings.Contains(caddyConfig(t, w), "tls "+world.PlacementRoot+"/web-") && len(placedFiles(t, w)) == 2
+	return strings.Contains(caddyConfig(t, w), "tls "+world.PlacementRoot+"/web-") && len(placedFiles(t, w)) == 1
 }
 
 // The control service's start: the generation apply loaded is skipped; a
@@ -116,7 +116,7 @@ func TestPlacementAfterCertInstall(t *testing.T) {
 	importCert(t, w, "web", []string{"web.example.org"})
 	wait.Eventually(t, "the new certificate placed", func() bool {
 		l := placedFiles(t, w)
-		return len(l) == 2 && l[0] != before[0] && servesWeb(t, w)
+		return len(l) == 1 && l[0] != before[0] && servesWeb(t, w)
 	})
 }
 

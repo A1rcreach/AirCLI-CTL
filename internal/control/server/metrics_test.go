@@ -9,22 +9,18 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-type stubMetricsSource struct {
-	data map[string]api.NodeTelemetrySnapshot
-}
+type stubCollector struct{ fams []port.MetricFamily }
 
-func (s stubMetricsSource) AllLatest() map[string]api.NodeTelemetrySnapshot { return s.data }
-
-type stubBackupMetricsSource struct{ snap backup.MetricsSnapshot }
-
-func (s stubBackupMetricsSource) BackupMetrics(context.Context) backup.MetricsSnapshot { return s.snap }
+func (s stubCollector) CollectMetrics(context.Context) []port.MetricFamily { return s.fams }
 
 func TestNewMetricsHandlerBackupDormantVsActive(t *testing.T) {
-	hDormant := NewMetricsHandler(nil, nil, stubBackupMetricsSource{snap: backup.MetricsSnapshot{Active: false}})
+	hDormant := NewMetricsHandler(stubCollector{fams: []port.MetricFamily{
+		{Name: "aircreach_backup_activation", Help: "Whether the backup scheduler is active (1) or dormant (0).", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 0}}},
+	}})
 	rec := httptest.NewRecorder()
 	hDormant.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	body := rec.Body.String()
@@ -35,8 +31,13 @@ func TestNewMetricsHandlerBackupDormantVsActive(t *testing.T) {
 		t.Fatalf("dormant must not export failure/snapshot metrics:\n%s", body)
 	}
 
-	hActive := NewMetricsHandler(nil, nil, stubBackupMetricsSource{snap: backup.MetricsSnapshot{
-		Active: true, EnabledPolicies: 2, SnapshotsTotal: 5, VerifiedSnapshots: 4, RetentionBlockedTotal: 1, GCAbortedTotal: 3,
+	hActive := NewMetricsHandler(stubCollector{fams: []port.MetricFamily{
+		{Name: "aircreach_backup_activation", Help: "Whether the backup scheduler is active (1) or dormant (0).", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 1}}},
+		{Name: "aircreach_backup_enabled_policies", Help: "Number of enabled backup policies on enabled targets.", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 2}}},
+		{Name: "aircreach_backup_snapshots_total", Help: "Current number of alive backup snapshots.", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 5}}},
+		{Name: "aircreach_backup_verified_snapshots_total", Help: "Current number of verified backup snapshots.", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 4}}},
+		{Name: "aircreach_backup_retention_blocked_total", Help: "Cumulative snapshots whose retention delete was blocked by object lock.", Kind: port.MetricCounter, Samples: []port.MetricSample{{Value: 1}}},
+		{Name: "aircreach_backup_gc_aborted_total", Help: "Cumulative expired incomplete uploads aborted by backup GC.", Kind: port.MetricCounter, Samples: []port.MetricSample{{Value: 3}}},
 	}})
 	rec2 := httptest.NewRecorder()
 	hActive.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -55,42 +56,42 @@ func TestNewMetricsHandlerBackupDormantVsActive(t *testing.T) {
 	}
 }
 
-func TestNewMetricsHandlerSkipsOfflineAndNil(t *testing.T) {
-	cpu := 42.5
-	iowait := 3.25
-	tcp := uint64(17)
-	h := NewMetricsHandler(stubMetricsSource{data: map[string]api.NodeTelemetrySnapshot{
-		"online-node": {
-			NodeID:         "online-node",
-			Online:         true,
-			CPUPercent:     &cpu,
-			CPUIOWaitPct:   &iowait,
-			TCPEstablished: &tcp,
+func TestNewMetricsHandlerGroupsFamilies(t *testing.T) {
+	sampleCPU := "airctl_node_cpu_percent{node=\"online-node\"} 42.5"
+	h := NewMetricsHandler(stubCollector{fams: []port.MetricFamily{
+		{
+			Name: "airctl_node_cpu_percent",
+			Help: "Current node CPU utilization percentage.",
+			Kind: port.MetricGauge,
+			Samples: []port.MetricSample{
+				{Labels: []port.MetricLabel{{Name: "node", Value: "online-node"}}, Value: 42.5},
+			},
 		},
-		"offline-node": {
-			NodeID:     "offline-node",
-			Online:     false,
-			CPUPercent: &cpu,
+		{
+			Name: "airctl_node_tcp_established",
+			Help: "Current TCP established/in-use connections.",
+			Kind: port.MetricGauge,
+			Samples: []port.MetricSample{
+				{Labels: []port.MetricLabel{{Name: "node", Value: "online-node"}}, Value: 17},
+			},
 		},
-	}}, nil, nil)
-
+	}})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, "airctl_node_cpu_percent{node=\"online-node\"} 42.50") {
-		t.Fatalf("missing online cpu metric:\n%s", body)
+
+	cpuHelp := strings.Index(body, "# HELP airctl_node_cpu_percent")
+	cpuType := strings.Index(body, "# TYPE airctl_node_cpu_percent gauge")
+	cpuSample := strings.Index(body, sampleCPU)
+	tcpHelp := strings.Index(body, "# HELP airctl_node_tcp_established")
+	if cpuHelp < 0 || cpuType < 0 || cpuSample < 0 || tcpHelp < 0 {
+		t.Fatalf("missing family markers:\n%s", body)
 	}
-	if !strings.Contains(body, "airctl_node_cpu_iowait_percent{node=\"online-node\"} 3.25") {
-		t.Fatalf("missing online iowait metric:\n%s", body)
-	}
-	if !strings.Contains(body, "airctl_node_tcp_established{node=\"online-node\"} 17") {
-		t.Fatalf("missing online tcp metric:\n%s", body)
+	if !(cpuHelp < cpuType && cpuType < cpuSample && cpuSample < tcpHelp) {
+		t.Fatalf("HELP/TYPE/samples not grouped per family:\n%s", body)
 	}
 	if strings.Contains(body, "offline-node") {
-		t.Fatalf("offline node must not be exported:\n%s", body)
-	}
-	if strings.Contains(body, "airctl_node_psi_cpu_some{") {
-		t.Fatalf("nil psi metric must not be exported as 0:\n%s", body)
+		t.Fatalf("collector must not invent offline samples:\n%s", body)
 	}
 }
 
@@ -116,7 +117,6 @@ func TestTelemetryStreamRouteEnforcesDispatcherAuthz(t *testing.T) {
 		},
 	}
 
-	// 1. Unauthenticated -> 401
 	req1 := httptest.NewRequest(http.MethodGet, "http://example.com/api/nodes/telemetry/stream", nil)
 	rec1 := httptest.NewRecorder()
 	s.ServeHTTP(rec1, req1)
@@ -124,7 +124,6 @@ func TestTelemetryStreamRouteEnforcesDispatcherAuthz(t *testing.T) {
 		t.Fatalf("expected 401 unauthenticated, got %d", rec1.Code)
 	}
 
-	// 2. Authenticated but denied by dispatcher -> 403 JSON before SSE opens
 	req2 := httptest.NewRequest(http.MethodGet, "http://example.com/api/nodes/telemetry/stream?node=n1", nil)
 	req2.Header.Set("Authorization", "Bearer valid")
 	rec2 := httptest.NewRecorder()
@@ -136,7 +135,6 @@ func TestTelemetryStreamRouteEnforcesDispatcherAuthz(t *testing.T) {
 		t.Fatalf("expected OpNodeTelemetryStream node=n1, got op=%s node=%s", dispatchedOp, dispatchedNode)
 	}
 
-	// 3. Authorized -> opens SSE and streams cropped JSON frame
 	s.Dispatch = func(_ context.Context, _ module.Caller, rid string, _ api.Request, send func(api.Response) bool) {
 		raw, _ := json.Marshal(map[string]any{"node_id": "n1", "ts": 123, "online": true, "cpu_percent": 12.5})
 		send(api.Response{RequestID: rid, More: true, Result: raw})
@@ -148,7 +146,8 @@ func TestTelemetryStreamRouteEnforcesDispatcherAuthz(t *testing.T) {
 	if rec3.Code != http.StatusOK || !strings.HasPrefix(rec3.Header().Get("Content-Type"), "text/event-stream") {
 		t.Fatalf("expected 200 text/event-stream, got %d ct=%s", rec3.Code, rec3.Header().Get("Content-Type"))
 	}
-	if !strings.Contains(rec3.Body.String(), "event: telemetry\ndata: ") {
+	wantFrame := "event: telemetry" + "\n" + "data: "
+	if !strings.Contains(rec3.Body.String(), wantFrame) {
 		t.Fatalf("expected telemetry SSE frame, got %q", rec3.Body.String())
 	}
 }

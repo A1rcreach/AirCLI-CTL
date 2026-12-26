@@ -404,3 +404,77 @@ func (m *Module) checkRestoreDrills(ctx context.Context, policies []dbackup.Poli
 func formatAuditDetail(format string, args ...any) string {
 	return redact.Line(fmt.Sprintf(format, args...))
 }
+
+var _ port.MetricsCollector = (*Module)(nil)
+
+// CollectMetrics implements port.MetricsCollector, exposing bounded-cardinality
+// backup scheduler metrics in OpenMetrics family form.
+func (m *Module) CollectMetrics(ctx context.Context) []port.MetricFamily {
+	snap := m.BackupMetrics(ctx)
+	if !snap.Active {
+		return []port.MetricFamily{
+			{
+				Name:    "aircreach_backup_activation",
+				Help:    "Whether the backup scheduler is active (1) or dormant (0).",
+				Kind:    port.MetricGauge,
+				Samples: []port.MetricSample{{Value: 0}},
+			},
+		}
+	}
+	return []port.MetricFamily{
+		{
+			Name:    "aircreach_backup_activation",
+			Help:    "Whether the backup scheduler is active (1) or dormant (0).",
+			Kind:    port.MetricGauge,
+			Samples: []port.MetricSample{{Value: 1}},
+		},
+		{
+			Name:    "aircreach_backup_enabled_policies",
+			Help:    "Number of enabled backup policies on enabled targets.",
+			Kind:    port.MetricGauge,
+			Samples: []port.MetricSample{{Value: float64(snap.EnabledPolicies)}},
+		},
+		{
+			Name:    "aircreach_backup_inflight_runs",
+			Help:    "Current number of inflight backup or verify runs.",
+			Kind:    port.MetricGauge,
+			Samples: []port.MetricSample{{Value: float64(snap.InflightRuns)}},
+		},
+		{
+			Name:    "aircreach_backup_snapshots_total",
+			Help:    "Current number of alive backup snapshots.",
+			Kind:    port.MetricGauge,
+			Samples: []port.MetricSample{{Value: float64(snap.SnapshotsTotal)}},
+		},
+		{
+			Name:    "aircreach_backup_verified_snapshots_total",
+			Help:    "Current number of verified backup snapshots.",
+			Kind:    port.MetricGauge,
+			Samples: []port.MetricSample{{Value: float64(snap.VerifiedSnapshots)}},
+		},
+		{
+			Name:    "aircreach_backup_failed_verify_snapshots_total",
+			Help:    "Current number of snapshots in verify_failed state.",
+			Kind:    port.MetricGauge,
+			Samples: []port.MetricSample{{Value: float64(snap.FailedVerifySnapshots)}},
+		},
+		{
+			Name:    "aircreach_backup_consecutive_failures_max",
+			Help:    "Maximum consecutive failures across enabled policies.",
+			Kind:    port.MetricGauge,
+			Samples: []port.MetricSample{{Value: float64(snap.ConsecutiveFailuresMax)}},
+		},
+		{
+			Name:    "aircreach_backup_retention_blocked_total",
+			Help:    "Cumulative snapshots whose retention delete was blocked by object lock.",
+			Kind:    port.MetricCounter,
+			Samples: []port.MetricSample{{Value: float64(snap.RetentionBlockedTotal)}},
+		},
+		{
+			Name:    "aircreach_backup_gc_aborted_total",
+			Help:    "Cumulative expired incomplete uploads aborted by backup GC.",
+			Kind:    port.MetricCounter,
+			Samples: []port.MetricSample{{Value: float64(snap.GCAbortedTotal)}},
+		},
+	}
+}

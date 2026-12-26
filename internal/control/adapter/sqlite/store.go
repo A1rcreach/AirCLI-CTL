@@ -29,7 +29,7 @@ var _ port.Tx = (*txn)(nil)
 func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
 	tx, err := sqliteopen.BeginRetry(ctx, s.ro, &sql.TxOptions{ReadOnly: s.ro != s.db})
 	if err != nil {
-		return err
+		return s.closedErr(err)
 	}
 	defer tx.Rollback()
 	return fn(&txn{tx})
@@ -52,7 +52,7 @@ func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
 	}
 	tx, err := sqliteopen.BeginRetry(ctx, s.db, nil)
 	if err != nil {
-		return err
+		return s.closedErr(err)
 	}
 	defer tx.Rollback()
 	var out *port.Outcome
@@ -274,4 +274,11 @@ func rolesJSON(roles []string) string {
 	}
 	b, _ := json.Marshal(roles)
 	return string(b)
+}
+
+func (s *DB) closedErr(err error) error {
+	if err != nil && s.closed.Load() {
+		return fmt.Errorf("%w: %w", port.ErrStoreClosed, err)
+	}
+	return err
 }

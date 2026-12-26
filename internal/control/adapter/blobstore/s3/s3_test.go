@@ -274,3 +274,242 @@ func TestProbeOmitsIfNoneMatchWhenConditionalUnsupported(t *testing.T) {
 		t.Fatal("expected probe object to be cleaned up")
 	}
 }
+
+func TestListReadErrorClassification(t *testing.T) {
+	newStore := func(url string) *Store {
+		t.Helper()
+		tg := dbackup.Target{
+			Kind:              dbackup.TargetS3,
+			ConfigJSON:        fmt.Sprintf(`{"endpoint":%q,"bucket":"testbucket","region":"us-east-1","prefix":"","addressing":"path"}`, url),
+			NetworkScope:      dbackup.NetworkPrivateAllowed,
+			ConditionalCreate: dbackup.ConditionalUnsupported,
+			RetentionLockJSON: `{"mode":"none"}`,
+		}
+		sec := []byte(`{"access_key_id":"AKIA","secret_access_key":"SECRET"}`)
+		st, err := Open(tg, sec, clock.System{}, ids.Random{Clock: clock.System{}}, Options{AllowLoopback: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	t.Run("List limit exceeded is permanent", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(bytes.Repeat([]byte("a"), 4*1024*1024+16))
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		var gotErr error
+		for _, err := range st.List(context.Background(), "") {
+			if err != nil {
+				gotErr = err
+				break
+			}
+		}
+		if !errors.Is(gotErr, port.ErrBlobPermanent) {
+			t.Fatalf("expected ErrBlobPermanent on >4MiB list xml, got %v", gotErr)
+		}
+	})
+
+	t.Run("List transient EOF is retryable", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Fatal("hijack unsupported")
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n<ListBucketResult>")
+			_ = rw.Flush()
+			_ = conn.Close()
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		var gotErr error
+		for _, err := range st.List(context.Background(), "") {
+			if err != nil {
+				gotErr = err
+				break
+			}
+		}
+		if gotErr == nil {
+			t.Fatal("expected read error on truncated TCP response")
+		}
+		if errors.Is(gotErr, port.ErrBlobPermanent) {
+			t.Fatalf("transient read error must NOT be ErrBlobPermanent, got %v", gotErr)
+		}
+	})
+
+	t.Run("ListIncompleteUploads limit exceeded is permanent", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(bytes.Repeat([]byte("a"), 2*1024*1024+16))
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		_, gotErr := st.ListIncompleteUploads(context.Background(), "")
+		if !errors.Is(gotErr, port.ErrBlobPermanent) {
+			t.Fatalf("expected ErrBlobPermanent on >2MiB uploads xml, got %v", gotErr)
+		}
+	})
+
+	t.Run("ListIncompleteUploads transient EOF is retryable", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Fatal("hijack unsupported")
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n<ListMultipartUploadsResult>")
+			_ = rw.Flush()
+			_ = conn.Close()
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		_, gotErr := st.ListIncompleteUploads(context.Background(), "")
+		if gotErr == nil {
+			t.Fatal("expected read error on truncated TCP response")
+		}
+		if errors.Is(gotErr, port.ErrBlobPermanent) {
+			t.Fatalf("transient read error must NOT be ErrBlobPermanent, got %v", gotErr)
+		}
+	})
+}
+
+func TestS3ListIncompleteUploadsPagination(t *testing.T) {
+	newStore := func(url string) *Store {
+		t.Helper()
+		tg := dbackup.Target{
+			ID: "t-pg", Name: "pg", Kind: dbackup.TargetS3,
+			ConfigJSON:        fmt.Sprintf(`{"endpoint":%q,"bucket":"b","region":"us-east-1","addressing":"path"}`, url),
+			TransferMode:      dbackup.TransferHubRelay,
+			NetworkScope:      dbackup.NetworkPublic,
+			ConditionalCreate: dbackup.ConditionalRequired,
+			RetentionLockJSON: `{"mode":"none"}`,
+		}
+		sec := []byte(`{"access_key_id":"AKIA","secret_access_key":"SECRET"}`)
+		st, err := Open(tg, sec, clock.System{}, ids.Random{Clock: clock.System{}}, Options{AllowLoopback: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	t.Run("multi-page follows key-marker and upload-id-marker", func(t *testing.T) {
+		var calls int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			q := r.URL.Query()
+			switch calls {
+			case 1:
+				if q.Get("key-marker") != "" || q.Get("upload-id-marker") != "" {
+					t.Errorf("page 1 unexpected markers: %v", q)
+				}
+				_, _ = w.Write([]byte(`<ListMultipartUploadsResult><IsTruncated>true</IsTruncated><NextKeyMarker>k1</NextKeyMarker><NextUploadIdMarker>u1</NextUploadIdMarker><Upload><Key>k1</Key><UploadId>u1</UploadId><Initiated>2026-01-01T00:00:00Z</Initiated></Upload></ListMultipartUploadsResult>`))
+			case 2:
+				if q.Get("key-marker") != "k1" || q.Get("upload-id-marker") != "u1" {
+					t.Errorf("page 2 markers = (%q, %q), want (k1, u1)", q.Get("key-marker"), q.Get("upload-id-marker"))
+				}
+				_, _ = w.Write([]byte(`<ListMultipartUploadsResult><IsTruncated>false</IsTruncated><Upload><Key>k2</Key><UploadId>u2</UploadId><Initiated>2026-01-02T00:00:00Z</Initiated></Upload></ListMultipartUploadsResult>`))
+			default:
+				t.Errorf("unexpected extra page %d", calls)
+			}
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		got, err := st.ListIncompleteUploads(context.Background(), "k")
+		if err != nil {
+			t.Fatalf("ListIncompleteUploads: %v", err)
+		}
+		if len(got) != 2 || got[0].UploadID != "u1" || got[1].UploadID != "u2" || calls != 2 {
+			t.Fatalf("got=%+v calls=%d, want 2 uploads in 2 calls", got, calls)
+		}
+	})
+
+	t.Run("empty page returns nil slice without error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`<ListMultipartUploadsResult><IsTruncated>false</IsTruncated></ListMultipartUploadsResult>`))
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		got, err := st.ListIncompleteUploads(context.Background(), "")
+		if err != nil || len(got) != 0 {
+			t.Fatalf("empty ListIncompleteUploads = (%+v, %v)", got, err)
+		}
+	})
+
+	t.Run("stalled marker returns ErrBlobPermanent instead of looping", func(t *testing.T) {
+		var calls int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			_, _ = w.Write([]byte(`<ListMultipartUploadsResult><IsTruncated>true</IsTruncated><NextKeyMarker>same</NextKeyMarker><NextUploadIdMarker>u-same</NextUploadIdMarker></ListMultipartUploadsResult>`))
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		_, err := st.ListIncompleteUploads(context.Background(), "")
+		if !errors.Is(err, port.ErrBlobPermanent) {
+			t.Fatalf("expected ErrBlobPermanent on stalled marker, got %v", err)
+		}
+		if calls != 2 {
+			t.Fatalf("expected stall detection on 2nd page, got %d calls", calls)
+		}
+	})
+}
+
+func TestS3CapabilitiesAndCreateOnlyFailClosed(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	baseTarget := dbackup.Target{
+		ID:                "t-cap",
+		Name:              "s3-cap",
+		Kind:              dbackup.TargetS3,
+		ConfigJSON:        fmt.Sprintf(`{"endpoint":%q,"region":"us-east-1","bucket":"b","addressing":"path"}`, srv.URL),
+		TransferMode:      dbackup.TransferHubRelay,
+		NetworkScope:      dbackup.NetworkPublic,
+		RetentionLockJSON: `{"mode":"none"}`,
+	}
+	sec := []byte(`{"access_key_id":"ak","secret_access_key":"sk"}`)
+
+	reqTarget := baseTarget
+	reqTarget.ConditionalCreate = dbackup.ConditionalRequired
+	reqStore, err := Open(reqTarget, sec, clock.System{}, ids.Random{}, Options{AllowLoopback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reqStore.Capabilities().AtomicCreateOnly {
+		t.Fatal("ConditionalRequired S3 target must report AtomicCreateOnly=true")
+	}
+
+	unsupTarget := baseTarget
+	unsupTarget.ConditionalCreate = dbackup.ConditionalUnsupported
+	unsupStore, err := Open(unsupTarget, sec, clock.System{}, ids.Random{}, Options{AllowLoopback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unsupStore.Capabilities().AtomicCreateOnly {
+		t.Fatal("ConditionalUnsupported S3 target must report AtomicCreateOnly=false")
+	}
+	if _, err := unsupStore.PutStream(context.Background(), "k1", bytes.NewReader([]byte("data")), port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPermanent) {
+		t.Fatalf("PutStream(CreateOnly=true) on ConditionalUnsupported = %v, want ErrBlobPermanent", err)
+	}
+	if hits != 0 {
+		t.Fatalf("rejected CreateOnly must fail closed before any HTTP request, got %d requests", hits)
+	}
+	if _, err := unsupStore.PutStream(context.Background(), "k1", bytes.NewReader([]byte("data")), port.PutOptions{CreateOnly: false}); err != nil {
+		t.Fatalf("PutStream(CreateOnly=false) on ConditionalUnsupported failed: %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("expected 1 HTTP PUT for CreateOnly=false, got %d", hits)
+	}
+}

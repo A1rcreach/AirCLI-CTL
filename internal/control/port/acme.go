@@ -38,4 +38,5 @@ type ACMERepo interface {
 	// GetACMEAccount is fault.NotFound for a directory without an account.
 	GetACMEAccount(directory string) (ACMEAccount, error)
 	PutACMEAccount(a ACMEAccount) error
+	DeleteACMEAccount(directory string) error
 }

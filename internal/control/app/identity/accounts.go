@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -30,7 +31,7 @@ func (m *Module) accountOps() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	local, standard, critical := module.Write, api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		module.Typed(module.OpDef{Op: api.OpIdentityAccountList, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Items: accountItems()}, m.accountList),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountList, Meta: auth, Effect: module.Read, Resource: module.SystemResource, ListFilter: accountItems()}, m.accountList),
 		module.Typed(module.OpDef{Op: api.OpIdentityAccountCreate, Meta: auth, Effect: local, Confirm: standard, Resource: named}, m.accountCreate),
 		module.Typed(module.OpDef{Op: api.OpIdentityAccountDelete, Meta: auth, Effect: local, Confirm: critical, Resource: named}, m.change(true, func(a *port.Account) error { return errDelete })),
 		module.Typed(module.OpDef{Op: api.OpIdentityAccountDisable, Meta: auth, Effect: local, Confirm: critical, Resource: named}, m.change(true, func(a *port.Account) error { a.Disabled = true; return nil })),
@@ -41,6 +42,21 @@ func (m *Module) accountOps() []module.OpDef {
 }
 
 var errDelete = errors.New("delete")
+
+func missingAccount(name string) error {
+	return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(name)}, "account %s does not exist", name)
+}
+
+func requireAccount(r Repo, name string) (port.Account, error) {
+	a, found, err := r.Account(name)
+	if err != nil {
+		return port.Account{}, err
+	}
+	if !found {
+		return port.Account{}, missingAccount(name)
+	}
+	return a, nil
+}
 
 func accountName(n string) error {
 	if err := did.ValidName(n, "account"); err != nil {
@@ -112,7 +128,11 @@ func (m *Module) accountCreate(c module.TypedCall[api.AccountCreateParams]) (any
 	now := m.Env.Now().Unix()
 	a := port.Account{User: p.Name, Note: p.Note, CreatedAt: now, UpdatedAt: now}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if _, err := r.Account(p.Name); err == nil {
+		_, found, err := r.Account(p.Name)
+		if err != nil {
+			return err
+		}
+		if found {
 			return fault.User(fault.Conflict, "err.detail.identity.account_exists", map[string]string{"account": fmt.Sprint(p.Name)}, "account %s exists", p.Name)
 		}
 		return r.PutAccount(a)
@@ -130,12 +150,20 @@ func (m *Module) change(revoke bool, f func(a *port.Account) error) func(module.
 
 func (m *Module) applyChange(c *module.Call, revoke bool, f func(a *port.Account) error) (any, error) {
 	name := c.Grant.Resource.ID
+	var ended []string
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		a, err := r.Account(name)
+		a, err := requireAccount(r, name)
 		if err != nil {
 			return err
 		}
 		if revoke {
+			ss, err := r.ListSessions(name)
+			if err != nil {
+				return err
+			}
+			for _, s := range ss {
+				ended = append(ended, s.ID)
+			}
 			if _, err := r.DeleteSessionsOf(name); err != nil {
 				return err
 			}
@@ -152,6 +180,13 @@ func (m *Module) applyChange(c *module.Call, revoke bool, f func(a *port.Account
 	if err != nil {
 		return nil, err
 	}
+	m.notifySessionsEnded(port.Detached(c.Ctx), ended)
+	if revoke && m.OnAccountEnded != nil {
+		if err := m.OnAccountEnded(port.Detached(c.Ctx), name); err != nil {
+			// Account is already disabled or deleted; sweep reclaims remaining grants.
+			slog.Error("jit revoke after account disable or delete failed", "account", name, "err", err)
+		}
+	}
 	return api.OpResult{Text: api.Result("result.identity.account_updated", "name", name)}, nil
 }
 
@@ -164,6 +199,6 @@ func (m *Module) bind(c module.TypedCall[api.AccountBindParams]) (any, error) {
 	return m.applyChange(c.Call, false, func(a *port.Account) error { a.HostUser, a.HostUID = name, uid; return nil })
 }
 
-func accountItems() *module.ListItems {
+func accountItems() *module.ListFilter {
 	return module.SliceItems(api.OpIdentityAccountList, module.Account, func(a api.AccountInfo) string { return a.Name })
 }

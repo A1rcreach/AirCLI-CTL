@@ -25,6 +25,11 @@ const (
 	EffectSelfService Effect = "self_service"
 )
 
+// Valid reports whether e is a defined operation effect.
+func (e Effect) Valid() bool {
+	return e == EffectRead || e == EffectWrite || e == EffectSelfService
+}
+
 // ConfirmTier is the wire form of a confirmation tier (Confirm.String):
 // none, standard or critical.
 type ConfirmTier string

@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"sync"
 	"time"
@@ -40,6 +41,10 @@ type Module struct {
 	OutboundDial DialFunc
 	// Inventory builds the non-authoritative directory snapshot pushed each heartbeat.
 	Inventory InventorySource
+	// HostCapabilities builds the live host-capability snapshot pushed each heartbeat.
+	HostCapabilities module.HostCapabilitySource
+	// Log receives structured warnings for non-fatal background failures (e.g. capability push).
+	Log *slog.Logger
 	// Sealer seals node/platform private keys at rest under the control master key.
 	Sealer port.Sealer
 	// Tunnels tracks active multiplexed tunnels to Spokes (lazy-initialized if nil).
@@ -79,6 +84,8 @@ type Module struct {
 	BackupTempDir string
 
 	tunnelInit       sync.Once
+	workLeaseOnce    sync.Once
+	workLeases       *WorkLeaseManager
 	relayMu          sync.Mutex
 	relayFiles       map[string]relayFileEntry
 	relayCleanupOnce sync.Once
@@ -198,13 +205,14 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpNodeTokenRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: tokenID}, m.tokenRevoke),
 		module.Typed(module.OpDef{Op: api.OpNodeJoin, Meta: internal, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.join),
 		module.Typed(module.OpDef{Op: api.OpNodeLeave, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.leave),
-		module.Typed(module.OpDef{Op: api.OpNodeList, Meta: auth, Effect: module.Read, Resource: kind, Items: nodeItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpNodeList, Meta: auth, Effect: module.Read, Resource: kind, ListFilter: nodeItems()}, m.list),
 		module.Typed(module.OpDef{Op: api.OpNodeShow, Meta: auth, Effect: module.Read, Resource: nodeID}, m.show),
 		module.Typed(module.OpDef{Op: api.OpNodeRename, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: renameID}, m.rename),
 		module.Typed(module.OpDef{Op: api.OpNodeLabelsSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: labelsID}, m.labelsSet),
 		module.Typed(module.OpDef{Op: api.OpNodeRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: revokeID}, m.revoke),
 		module.Typed(module.OpDef{Op: api.OpNodeHeartbeat, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: hbID}, m.heartbeat),
 		module.Typed(module.OpDef{Op: api.OpNodeInventoryReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: invID}, m.inventoryReport),
+		module.Typed(module.OpDef{Op: api.OpNodeHostCapabilitiesReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: invID}, m.hostCapabilitiesReport),
 		module.Typed(module.OpDef{Op: api.OpNodeDesiredSubmit, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: desNode}, m.desiredSubmit),
 		module.Typed(module.OpDef{Op: api.OpNodeDesiredGet, Meta: internal, Effect: module.Read, Resource: desGet}, m.desiredGet),
 		module.Typed(module.OpDef{Op: api.OpNodeDesiredAck, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: desAck}, m.desiredAck),
@@ -263,7 +271,7 @@ func (m *Module) rand() idReader { return idReader{ids: m.Env.IDs} }
 
 func (m *Module) now() int64 { return m.Env.Clock.Now().Unix() }
 
-func nodeItems() *module.ListItems {
+func nodeItems() *module.ListFilter {
 	return module.FieldItems(
 		api.OpNodeShow,
 		module.Node,

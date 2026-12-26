@@ -12,7 +12,6 @@ import (
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
@@ -34,12 +33,9 @@ func (f *fakeRepo) Read(_ context.Context, fn func(Repo) error) error {
 }
 func (f *fakeRepo) Write(_ context.Context, fn func(Repo) error) error { return fn(f) }
 func (f *fakeRepo) AuthzRevision() (int64, error)                      { return f.rev, nil }
-func (f *fakeRepo) Account(user string) (port.Account, error) {
+func (f *fakeRepo) Account(user string) (port.Account, bool, error) {
 	a, ok := f.accounts[user]
-	if !ok {
-		return port.Account{}, fault.NotFound
-	}
-	return a, nil
+	return a, ok, nil
 }
 func (f *fakeRepo) GrantsOf(account string) ([]port.AccessGrant, error) {
 	return f.grants[account], nil

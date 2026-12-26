@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -26,10 +27,86 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/atomicfs"
 )
 
 // Dir is where the contract lives, relative to the repository root.
 const Dir = "internal/contract"
+
+func writeAllAtomic(root string, js, ts, opmeta []byte) error {
+	targets := []struct {
+		path string
+		data []byte
+	}{
+		{filepath.Join(root, Dir, "contract.json"), js},
+		{filepath.Join(root, Dir, "contract.ts"), ts},
+		{filepath.Join(root, "internal/api/opmeta_gen.go"), opmeta},
+	}
+	type backup struct {
+		existed bool
+		data    []byte
+		mode    os.FileMode
+	}
+	backups := make([]backup, len(targets))
+	slots := make([]*atomicfs.FileSlot, 0, len(targets))
+	abortAll := func() {
+		for _, s := range slots {
+			_ = s.Abort()
+		}
+	}
+	for i, t := range targets {
+		if len(t.data) == 0 {
+			abortAll()
+			return fmt.Errorf("empty generated artifact for %s", t.path)
+		}
+		if info, err := os.Stat(t.path); err == nil {
+			orig, rerr := os.ReadFile(t.path)
+			if rerr != nil {
+				abortAll()
+				return fmt.Errorf("backup %s: %w", t.path, rerr)
+			}
+			backups[i] = backup{existed: true, data: orig, mode: info.Mode().Perm()}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			abortAll()
+			return fmt.Errorf("stat %s: %w", t.path, err)
+		}
+		s, err := atomicfs.ReserveSlot(t.path, 0o644)
+		if err != nil {
+			abortAll()
+			return err
+		}
+		slots = append(slots, s)
+	}
+	committed := make([]int, 0, len(slots))
+	for i, s := range slots {
+		if err := s.Commit(targets[i].data); err != nil {
+			abortAll()
+			var compErrs []error
+			// The failing slot may itself have been renamed into place before
+			// its directory sync failed, so roll it back too (restoring the
+			// previous bytes is idempotent, removing a never-published target is a no-op).
+			rollback := append(committed[:len(committed):len(committed)], i)
+			for j := len(rollback) - 1; j >= 0; j-- {
+				idx := rollback[j]
+				b := backups[idx]
+				if b.existed {
+					mode := b.mode
+					if mode == 0 {
+						mode = 0o644
+					}
+					if rerr := atomicfs.WriteFile(targets[idx].path, b.data, mode); rerr != nil {
+						compErrs = append(compErrs, fmt.Errorf("restore %s: %w", targets[idx].path, rerr))
+					}
+				} else if rerr := os.Remove(targets[idx].path); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+					compErrs = append(compErrs, fmt.Errorf("remove %s: %w", targets[idx].path, rerr))
+				}
+			}
+			return errors.Join(append([]error{err}, compErrs...)...)
+		}
+		committed = append(committed, i)
+	}
+	return nil
+}
 
 func main() {
 	root := flag.String("root", ".", "repository root")
@@ -38,12 +115,7 @@ func main() {
 	if err == nil {
 		var js, ts []byte
 		if js, ts, err = Generate(in); err == nil {
-			if err = os.WriteFile(filepath.Join(*root, Dir, "contract.json"), js, 0o644); err == nil {
-				err = os.WriteFile(filepath.Join(*root, Dir, "contract.ts"), ts, 0o644)
-			}
-			if err == nil {
-				err = os.WriteFile(filepath.Join(*root, "internal/api/opmeta_gen.go"), GenerateOpMeta(in), 0o644)
-			}
+			err = writeAllAtomic(*root, js, ts, GenerateOpMeta(in))
 		}
 	}
 	if err != nil {
@@ -65,6 +137,7 @@ type Op struct {
 // Input is everything the contract is generated from.
 type Input struct {
 	Ops         map[api.Op]Op
+	Envelopes   map[string]reflect.Type
 	ErrorCodes  []string
 	ReasonCodes []string
 	Settings    []api.SettingItem
@@ -110,7 +183,19 @@ func messages() []Message {
 // dependencies), the error codes, the reason words and the setting
 // catalog.
 func collect() (Input, error) {
-	in := Input{Ops: map[api.Op]Op{}, ReasonCodes: slices.Concat(authz.ReasonCodes, access.ReasonCodes)}
+	if err := api.ValidateOps(); err != nil {
+		return Input{}, err
+	}
+	in := Input{
+		Ops: map[api.Op]Op{},
+		Envelopes: map[string]reflect.Type{
+			"request":       reflect.TypeFor[api.Request](),
+			"response":      reflect.TypeFor[api.Response](),
+			"error":         reflect.TypeFor[api.Error](),
+			"session_input": reflect.TypeFor[api.SessionInput](),
+		},
+		ReasonCodes: slices.Concat(authz.ReasonCodes, access.ReasonCodes),
+	}
 	slices.Sort(in.ReasonCodes)
 	in.ReasonCodes = slices.Compact(in.ReasonCodes)
 	for _, c := range api.Codes {
@@ -130,21 +215,34 @@ func collect() (Input, error) {
 			o.Meta = d.Meta
 			o.Fields = slices.Clone(d.Fields)
 			o.Confirm = d.Confirm.String()
-			o.Effect = map[ctlmodule.Effect]string{ctlmodule.Read: string(api.EffectRead), ctlmodule.Write: string(api.EffectWrite), ctlmodule.SelfService: string(api.EffectSelfService)}[d.Effect]
+			eff := map[ctlmodule.Effect]api.Effect{
+				ctlmodule.Read:        api.EffectRead,
+				ctlmodule.Write:       api.EffectWrite,
+				ctlmodule.SelfService: api.EffectSelfService,
+			}[d.Effect]
+			if eff != spec.Effect {
+				return Input{}, fmt.Errorf("control-plane operation %s: module effect %q disagrees with api.Spec.Effect %q", op, eff, spec.Effect)
+			}
+			o.Effect = string(eff)
 		} else {
-			// A daemon operation: authorization metadata comes from the daemon
-			// module table, or explicit dispatcher-owned internal ops.
+			// A daemon operation: authorization metadata and effect come from
+			// the daemon module table, or explicit dispatcher-owned internal ops.
+			eff := api.EffectRead
 			if d, ok := daemon.Ops[op]; ok {
 				o.Meta = api.OpMeta{Mode: d.Meta.Mode.String(), OwnerRelation: d.Meta.OwnerRelation, ExplicitOnly: d.Meta.ExplicitOnly}
+				if d.Effect.Write() {
+					eff = api.EffectWrite
+				}
 			} else if op == api.OpStateTarget {
 				o.Meta = api.OpMeta{Mode: api.ModeInternal}
 			} else {
 				return Input{}, fmt.Errorf("daemon operation %s has no definition or metadata", op)
 			}
-			o.Confirm, o.Effect = spec.Confirm.String(), string(api.EffectRead)
-			if spec.Confirm != api.ConfirmNone {
-				o.Effect = string(api.EffectWrite)
+			if eff != spec.Effect {
+				return Input{}, fmt.Errorf("daemon operation %s: module effect %q disagrees with api.Spec.Effect %q", op, eff, spec.Effect)
 			}
+			o.Confirm = spec.Confirm.String()
+			o.Effect = string(eff)
 		}
 		in.Ops[op] = o
 	}
@@ -171,6 +269,7 @@ type Field struct {
 
 // OpDoc is one operation in contract.json.
 type OpDoc struct {
+	Plane         string   `json:"plane"`
 	Mode          string   `json:"mode"`
 	OwnerRelation bool     `json:"owner_relation,omitempty"`
 	ExplicitOnly  bool     `json:"explicit_only,omitempty"`
@@ -178,6 +277,7 @@ type OpDoc struct {
 	Effect        string   `json:"effect"`
 	Confirm       string   `json:"confirm"`
 	Stream        bool     `json:"stream"`
+	Session       bool     `json:"session,omitempty"`
 	Sensitive     bool     `json:"sensitive"`
 	NodeLocal     bool     `json:"node_local,omitempty"`
 	Resource      Resource `json:"resource"`
@@ -221,7 +321,10 @@ type Doc struct {
 	// Runtimes are the runtimes services live in and the facts the
 	// console renders their choices and rules from (api.Runtimes).
 	Runtimes []api.RuntimeDescriptor `json:"runtimes"`
-	Types    map[string][]Field      `json:"types"`
+	// Envelopes are the wire framing envelope structures (request, response,
+	// error, session_input) so any envelope change rotates contract.Fingerprint.
+	Envelopes map[string][]Field `json:"envelopes"`
+	Types     map[string][]Field `json:"types"`
 	// Enums are the named closed string sets wire fields use (Effect,
 	// ConfirmTier, ExtScope, Danger, Undo).
 	Enums map[string][]string `json:"enums"`
@@ -239,7 +342,7 @@ type Doc struct {
 // Generate renders the contract: contract.json (sorted keys and lists,
 // so the same input gives the same bytes) and contract.ts.
 func Generate(in Input) ([]byte, []byte, error) {
-	doc := Doc{Ops: map[string]OpDoc{}, Types: map[string][]Field{}, Enums: map[string][]string{},
+	doc := Doc{Ops: map[string]OpDoc{}, Envelopes: map[string][]Field{}, Types: map[string][]Field{}, Enums: map[string][]string{},
 		Constants: map[string]string{
 			"ChannelCTL":         api.ChannelCTL,
 			"ChannelRemote":      api.ChannelRemote,
@@ -267,6 +370,7 @@ func Generate(in Input) ([]byte, []byte, error) {
 			return nil, nil, fmt.Errorf("%s result: %w", op, err)
 		}
 		doc.Ops[string(op)] = OpDoc{
+			Plane:         o.Spec.Plane.String(),
 			Mode:          o.Meta.Mode,
 			OwnerRelation: o.Meta.OwnerRelation,
 			ExplicitOnly:  o.Meta.ExplicitOnly,
@@ -274,12 +378,26 @@ func Generate(in Input) ([]byte, []byte, error) {
 			Effect:        o.Effect,
 			Confirm:       o.Confirm,
 			Stream:        o.Spec.Stream,
+			Session:       o.Spec.Session,
 			Sensitive:     o.Spec.Sensitive,
-			NodeLocal:     op.NodeLocal(),
+			NodeLocal:     o.Spec.Locality == api.LocalityNodeLocal,
 			Resource:      Resource{Kind: string(o.Resource.Of()), Field: o.Resource.Field},
 			Params:        params,
 			Result:        result,
 		}
+	}
+	for _, name := range sorted(slices.Collect(func(yield func(string) bool) {
+		for k := range in.Envelopes {
+			if !yield(k) {
+				return
+			}
+		}
+	})) {
+		fields, err := tr.fields(in.Envelopes[name])
+		if err != nil {
+			return nil, nil, fmt.Errorf("envelope %s: %w", name, err)
+		}
+		doc.Envelopes[name] = fields
 	}
 	for _, s := range in.Settings {
 		doc.Settings = append(doc.Settings, Setting{Key: s.Key, Scope: s.Scope, Kind: s.Kind, Default: s.Default, Min: s.Min, Max: s.Max, Step: s.Step,

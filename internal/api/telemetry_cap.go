@@ -44,6 +44,7 @@ type NodeTelemetryGPUDevice struct {
 	MemUsedBytes  *uint64  `json:"mem_used_bytes,omitempty"`
 	MemTotalBytes *uint64  `json:"mem_total_bytes,omitempty"`
 	TempC         *float64 `json:"temp_c,omitempty"`
+	PowerW        *float64 `json:"power_w,omitempty"`
 }
 
 type NodeTelemetryGPUCap struct {
@@ -56,6 +57,7 @@ type NodeTelemetrySMARTDisk struct {
 	Model   string   `json:"model,omitempty"`
 	Healthy *bool    `json:"healthy,omitempty"`
 	TempC   *float64 `json:"temp_c,omitempty"`
+	WearPct *int     `json:"wear_pct,omitempty"`
 	State   string   `json:"state,omitempty"`
 }
 
@@ -70,6 +72,35 @@ type NodeTelemetryPowerCap struct {
 	CapacityPct *int  `json:"capacity_pct,omitempty"`
 }
 
+type NodeTelemetryRAIDArray struct {
+	Name       string `json:"name"`
+	Level      string `json:"level,omitempty"`
+	State      string `json:"state"`
+	Degraded   bool   `json:"degraded"`
+	Failed     int    `json:"failed,omitempty"`
+	SyncAction string `json:"sync_action,omitempty"`
+}
+
+type NodeTelemetryRAIDCap struct {
+	NodeTelemetryCapabilityState
+	Arrays []NodeTelemetryRAIDArray `json:"arrays,omitempty"`
+}
+
+type NodeTelemetryZFSPool struct {
+	Name       string  `json:"name"`
+	Health     string  `json:"health"`
+	Degraded   bool    `json:"degraded"`
+	SizeBytes  *uint64 `json:"size_bytes,omitempty"`
+	AllocBytes *uint64 `json:"alloc_bytes,omitempty"`
+	FreeBytes  *uint64 `json:"free_bytes,omitempty"`
+	FragPct    *int    `json:"frag_pct,omitempty"`
+}
+
+type NodeTelemetryZFSCap struct {
+	NodeTelemetryCapabilityState
+	Pools []NodeTelemetryZFSPool `json:"pools,omitempty"`
+}
+
 type NodeTelemetryCapabilities struct {
 	Systemd *NodeTelemetrySystemdCap `json:"systemd,omitempty"`
 	Docker  *NodeTelemetryDockerCap  `json:"docker,omitempty"`
@@ -78,6 +109,8 @@ type NodeTelemetryCapabilities struct {
 	GPU     *NodeTelemetryGPUCap     `json:"gpu,omitempty"`
 	SMART   *NodeTelemetrySMARTCap   `json:"smart,omitempty"`
 	Power   *NodeTelemetryPowerCap   `json:"power,omitempty"`
+	RAID    *NodeTelemetryRAIDCap    `json:"raid,omitempty"`
+	ZFS     *NodeTelemetryZFSCap     `json:"zfs,omitempty"`
 }
 
 // NodeTelemetryTopParams requests an on-demand, non-persisted Top N process snapshot.

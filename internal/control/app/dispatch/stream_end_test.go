@@ -25,7 +25,7 @@ func telemetryStreamDispatcher(end func(c *module.Call) (any, error)) (*Dispatch
 				Resource: module.Named(module.Node, func(p *api.NodeTelemetryStreamParams) string {
 					return p.NodeID
 				}),
-				Items: module.StreamItems(api.OpNodeShow, module.Node, func(s api.NodeTelemetrySnapshot) string { return s.NodeID }),
+				StreamFilter: module.StreamItems(api.OpNodeShow, module.Node, func(s api.NodeTelemetrySnapshot) string { return s.NodeID }),
 				Handler: func(c *module.Call) (any, error) {
 					if err := c.Emit(api.NodeTelemetrySnapshot{NodeID: "n1", Online: true}); err != nil {
 						return nil, err
@@ -126,5 +126,71 @@ func TestStreamClientGoneEndsWithError(t *testing.T) {
 	}
 	if results != 1 {
 		t.Fatalf("audit result records = %d, want 1", results)
+	}
+}
+
+type panicForwarder struct{ fakeNodeForwarder }
+
+func (f panicForwarder) ForwardOp(context.Context, string, api.Request, func(api.Response) bool) api.Response {
+	panic("ForwardOp must not be called for remote stream op with StreamFilter")
+}
+
+// TestRemoteStreamWithStreamFilterRefusedFailClosed verifies the I-13 defensive
+// guard in Dispatcher.run: even if wiring is bypassed, a NodeLocal streaming op
+// with a StreamFilter targeting a remote Spoke is refused fail-closed without
+// invoking ForwardOp.
+func TestRemoteStreamWithStreamFilterRefusedFailClosed(t *testing.T) {
+	a := &memAudit{}
+	d := &Dispatcher{
+		Ops: map[api.Op]module.OpDef{
+			api.OpSystemEvents: {
+				Op:           api.OpSystemEvents,
+				Meta:         api.OpMeta{Mode: api.ModeAuthorized},
+				Effect:       module.Read,
+				Resource:     module.NoResource,
+				StreamFilter: module.StreamItems(api.OpNodeShow, module.Node, func(ev api.Event) string { return ev.Source }),
+				Handler:      func(*module.Call) (any, error) { return []api.Event{}, nil },
+			},
+			api.OpNodeShow: {
+				Op:       api.OpNodeShow,
+				Meta:     api.OpMeta{Mode: api.ModeAuthorized},
+				Effect:   module.Read,
+				Resource: module.NoResource,
+				Handler:  func(*module.Call) (any, error) { return nil, nil },
+			},
+		},
+		PDP: &authz.PDP{Store: &fakeAuthzRepo{rev: 1}, Clock: hostfake.NewClock(time.Unix(100, 0)), Metas: testOpMetas{
+			api.OpSystemEvents: {Meta: api.OpMeta{Mode: api.ModeAuthorized}},
+			api.OpNodeShow:     {Meta: api.OpMeta{Mode: api.ModeAuthorized}},
+		}},
+		Audit:    a,
+		Node:     panicForwarder{fakeNodeForwarder{local: "hub"}},
+		Contract: "fp",
+	}
+	var resps []api.Response
+	d.Dispatch(context.Background(), module.Caller{User: "root", Via: "cli"}, "req-remote-stream", api.Request{
+		ID:       "r-remote-stream",
+		Op:       api.OpSystemEvents,
+		Params:   []byte("{}"),
+		NodeID:   "spoke-1",
+		Contract: "fp",
+	}, func(r api.Response) bool {
+		resps = append(resps, r)
+		return true
+	})
+	if len(resps) != 1 {
+		t.Fatalf("expected 1 error response, got %d: %+v", len(resps), resps)
+	}
+	if resps[0].OK || resps[0].Error == nil || resps[0].Error.Code != api.CodeDenied {
+		t.Fatalf("expected denied error response, got %+v", resps[0])
+	}
+	hasResult := false
+	for _, rec := range a.records {
+		if rec.Phase == audit.Result && rec.Outcome == "error" && rec.Code == string(api.CodeDenied) {
+			hasResult = true
+		}
+	}
+	if !hasResult {
+		t.Fatalf("expected denied audit result record, got %+v", a.records)
 	}
 }

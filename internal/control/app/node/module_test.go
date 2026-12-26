@@ -71,7 +71,7 @@ func TestHubJoinDesired(t *testing.T) {
 		t.Fatalf("join result %+v", joinRes)
 	}
 
-	if _, err := call(api.OpNodeHeartbeat, "", &api.NodeHeartbeatParams{NodeID: nodeID, Capabilities: []string{"systemd"}}); err != nil {
+	if _, err := call(api.OpNodeHeartbeat, "", &api.NodeHeartbeatParams{NodeID: nodeID}); err != nil {
 		t.Fatal(err)
 	}
 	list, err := call(api.OpNodeList, "admin", &api.Empty{})

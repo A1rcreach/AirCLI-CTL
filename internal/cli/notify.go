@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 )
 
 func ids(args []string) ([]int64, error) {
@@ -117,11 +117,11 @@ func (e *env) notifyCmd() *cobra.Command {
 				cp.Config = json.RawMessage(cpConfigJSON)
 			}
 			if credStdin {
-				b, err := io.ReadAll(io.LimitReader(e.in, 8192))
+				b, err := bounded.ReadAll(e.in, 8192)
 				if err != nil {
 					return err
 				}
-				cp.Secret, cp.SigningSecret = parseCredentialStdin(cp.Kind, strings.TrimSpace(string(b)))
+				cp.Secret = parseCredentialStdin(cp.Kind, strings.TrimSpace(string(b)))
 			}
 			var r api.NotifyChannelInfo
 			return e.call(api.OpNotifyChannelCreate, cp, &r, func() {
@@ -130,8 +130,6 @@ func (e *env) notifyCmd() *cobra.Command {
 		}}
 	chCreate.Flags().StringVar(&cp.Name, "name", "", "channel name")
 	chCreate.Flags().StringVar(&cp.Kind, "kind", "webhook", "channel kind (webhook|slack|telegram|smtp)")
-	chCreate.Flags().StringVar(&cp.URL, "url", "", "webhook URL")
-	chCreate.Flags().StringVar(&cp.Locale, "locale", "", "message locale (en|zh-CN)")
 	chCreate.Flags().StringVar(&cpConfigJSON, "config-json", "", "channel config JSON (non-secret fields)")
 	chCreate.Flags().BoolVar(&cp.Disabled, "disabled", false, "create channel disabled")
 	chCreate.Flags().BoolVar(&credStdin, "credential-stdin", false, "read channel secret JSON or value from stdin")
@@ -150,7 +148,7 @@ func (e *env) notifyCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.NotifyChannelInfo
 			return e.call(api.OpNotifyChannelGet, api.NotifyChannelIDParams{ID: a[0]}, &r, func() {
-				fmt.Fprintf(e.out, "%s\t%s\t%s\tenabled=%v\tsecret=%v\turl=%s\n", r.ID, r.Name, r.Kind, r.Enabled, r.HasSecret, r.URL)
+				fmt.Fprintf(e.out, "%s\t%s\t%s\tenabled=%v\tsecret=%v\tconfig=%s\n", r.ID, r.Name, r.Kind, r.Enabled, r.HasSecret, string(r.Config))
 			})
 		}}
 
@@ -168,11 +166,11 @@ func (e *env) notifyCmd() *cobra.Command {
 				up.Config = json.RawMessage(upConfigJSON)
 			}
 			if upCredStdin {
-				b, err := io.ReadAll(io.LimitReader(e.in, 8192))
+				b, err := bounded.ReadAll(e.in, 8192)
 				if err != nil {
 					return err
 				}
-				up.Secret, up.SigningSecret = parseCredentialStdin(upKindHint, strings.TrimSpace(string(b)))
+				up.Secret = parseCredentialStdin(upKindHint, strings.TrimSpace(string(b)))
 			}
 			var r api.NotifyChannelInfo
 			return e.call(api.OpNotifyChannelUpdate, up, &r, func() {
@@ -181,8 +179,6 @@ func (e *env) notifyCmd() *cobra.Command {
 		}}
 	chUpdate.Flags().StringVar(&up.Name, "name", "", "new channel name")
 	chUpdate.Flags().StringVar(&up.State, "state", "", "enabled|disabled")
-	chUpdate.Flags().StringVar(&up.URL, "url", "", "new webhook URL")
-	chUpdate.Flags().StringVar(&up.Locale, "locale", "", "message locale (en|zh-CN)")
 	chUpdate.Flags().StringVar(&upConfigJSON, "config-json", "", "new channel config JSON")
 	chUpdate.Flags().StringVar(&upKindHint, "kind", "", "channel kind hint when passing raw stdin secret")
 	chUpdate.Flags().BoolVar(&upCredStdin, "credential-stdin", false, "read new secret JSON or value from stdin")

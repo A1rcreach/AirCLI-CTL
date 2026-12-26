@@ -165,14 +165,14 @@ func redactedNotifyChannelCreateParams(p *NotifyChannelCreateParams) NotifyChann
 	if p == nil {
 		return NotifyChannelCreateParams{}
 	}
-	return NotifyChannelCreateParams{Name: p.Name, Kind: p.Kind, Disabled: p.Disabled, URL: p.URL, Locale: p.Locale, PayloadTemplate: p.PayloadTemplate, Config: p.Config}
+	return NotifyChannelCreateParams{Name: p.Name, Kind: p.Kind, Disabled: p.Disabled, Config: p.Config}
 }
 
 func redactedNotifyChannelUpdateParams(p *NotifyChannelUpdateParams) NotifyChannelUpdateParams {
 	if p == nil {
 		return NotifyChannelUpdateParams{}
 	}
-	return NotifyChannelUpdateParams{ID: p.ID, Name: p.Name, State: p.State, URL: p.URL, Locale: p.Locale, PayloadTemplate: p.PayloadTemplate, Config: p.Config}
+	return NotifyChannelUpdateParams{ID: p.ID, Name: p.Name, State: p.State, Config: p.Config}
 }
 
 func redactedPasswdParams(p *PasswdParams) PasswdParams {

@@ -33,7 +33,7 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpServiceRedeliver:     true,
 	api.OpServiceDiscoverySync: true,
 	// the node session protocol: an enrolled node reports to its hub
-	api.OpNodeHeartbeat: true, api.OpNodeInventoryReport: true, api.OpNodeDesiredGet: true, api.OpNodeDesiredAck: true, api.OpNodeWorkReport: true, api.OpNodeDescribe: true, api.OpNodeNotifyReport: true, api.OpNodeBackupGrant: true, api.OpNodeBackupReport: true,
+	api.OpNodeHeartbeat: true, api.OpNodeInventoryReport: true, api.OpNodeHostCapabilitiesReport: true, api.OpNodeDesiredGet: true, api.OpNodeDesiredAck: true, api.OpNodeWorkReport: true, api.OpNodeDescribe: true, api.OpNodeNotifyReport: true, api.OpNodeBackupGrant: true, api.OpNodeBackupReport: true,
 	// the control service asks for the promotion after resealing at its start
 	api.OpSystemControlRekeyPromote: true}
 
@@ -60,6 +60,9 @@ func TestCommandsMatchOperations(t *testing.T) {
 		for _, k := range c.Commands() {
 			p := append(append([]string{}, path...), k.Name())
 			if k.HasSubCommands() {
+				if op := opOf(p); api.Ops[op].New != nil {
+					seen[op] = true
+				}
 				walk(k, p)
 				continue
 			}

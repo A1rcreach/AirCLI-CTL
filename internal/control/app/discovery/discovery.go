@@ -95,7 +95,7 @@ func (m *Module) Name() string { return "discovery" }
 func (m *Module) Ops() []module.OpDef {
 	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
-		module.Typed(module.OpDef{Op: api.OpServiceDiscoveryPending, Meta: explicit, Effect: module.Read, Resource: module.NoResource, Items: m.pendingItems()}, m.pending),
+		module.Typed(module.OpDef{Op: api.OpServiceDiscoveryPending, Meta: explicit, Effect: module.Read, Resource: module.NoResource, ListFilter: m.pendingItems()}, m.pending),
 		module.Typed(module.OpDef{Op: api.OpServiceDiscoveryIgnore, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.ignore),
 		module.Typed(module.OpDef{Op: api.OpServiceDiscoveryRun, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.run),
 	}
@@ -108,11 +108,13 @@ func claimedDiscoveryService(it api.DiscoveryPendingItem) string {
 	return ""
 }
 
-func (m *Module) pendingItems() *module.ListItems {
-	return &module.ListItems{
-		Op:     api.OpServiceShow,
-		Kind:   module.Service,
-		NoOpen: true,
+func (m *Module) pendingItems() *module.ListFilter {
+	return &module.ListFilter{
+		ItemScope: module.ItemScope{
+			Op:     api.OpServiceShow,
+			Kind:   module.Service,
+			NoOpen: true,
+		},
 		Names: func(res any) []string {
 			r, _ := res.(api.DiscoveryPendingResult)
 			var names []string

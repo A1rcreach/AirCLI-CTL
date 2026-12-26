@@ -154,6 +154,9 @@ func (t *txn) DeleteService(name string, expect int64) error {
 	if n != 1 {
 		return fmt.Errorf("%w: service %s revision changed", fault.Conflict, name)
 	}
+	if _, err := t.exec("DELETE FROM config_versions WHERE domain IN ('compose','systemd_unit') AND target=?", name); err != nil {
+		return err
+	}
 	return nil
 }
 

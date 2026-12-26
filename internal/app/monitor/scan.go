@@ -212,12 +212,16 @@ func (m *Module) Scan(ctx context.Context, scope discovery.Scope) (api.MonitorSc
 			}
 			m.log().Warn("monitor: walk", "item", it.Path, "err", err)
 			it.Truncated = true
+			info.Complete = false
+			if info.Error == "" {
+				info.Error = err.Error()
+			}
 			continue
 		}
-		// one deep tree truncates its item only; a walk that spent the
-		// scan's whole entry budget leaves the rest unseen
+		// Scan completeness follows the walk result, including benign races
+		// that leave part of the tree unseen without returning an error.
 		it.Truncated = !complete
-		if !complete && lim.MaxEntries > 0 && info.Entries >= lim.MaxEntries {
+		if !complete {
 			info.Complete = false
 		}
 	}

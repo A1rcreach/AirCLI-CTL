@@ -419,8 +419,12 @@ func TestNodeShowLocalStandaloneAndHubAlias(t *testing.T) {
 	if got.Node.InventoryAsOf == 0 || got.InventoryJSON == "" {
 		t.Fatalf("standalone local host should report real inventory, got as_of=%d json=%q", got.Node.InventoryAsOf, got.InventoryJSON)
 	}
-	if got.Node.Capabilities == nil {
+	if got.Node.HostCapabilities == nil {
 		t.Fatalf("capabilities should be non-nil slice")
+	}
+	// Module under test has no HostCapabilities source: must not look fresh-empty.
+	if !got.Node.HostCapabilitiesStale || got.Node.HostCapabilitiesAsOf != 0 {
+		t.Fatalf("unwired host capabilities must be stale with as_of=0, got stale=%v as_of=%d", got.Node.HostCapabilitiesStale, got.Node.HostCapabilitiesAsOf)
 	}
 	list, err := call(api.OpNodeList, "admin", &api.Empty{})
 	if err != nil {

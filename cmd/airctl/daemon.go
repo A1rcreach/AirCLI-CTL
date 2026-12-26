@@ -110,12 +110,16 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	proc := proc.New("")
 	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Tmp(), IDs: gen,
 		Base: func(unit string) []byte { return machine.BaseUnit(unit, systemd.DropIn) }, IsBase: machine.IsBaseUnit}
-	backends := spi.NewBackendSet(
+	backends, err := spi.NewBackendSet(
 		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: cfg.ProtectedUnits(), Clock: clk},
 		&docker.Backend{Socket: cfg.Runtimes.Docker.Socket, EngineUnit: cfg.Runtimes.Docker.EngineUnit, SocketUnit: cfg.Runtimes.Docker.SocketUnit,
 			DaemonJSON: cfg.Runtimes.Docker.DaemonJSON, Units: units, Files: fs, Clock: clk, Archives: l.ServiceBackups()},
 		&kube.Backend{Kubeconfig: cfg.Runtimes.Kube.Kubeconfig, Namespaces: cfg.Runtimes.Kube.Namespaces, AllowRemote: cfg.Runtimes.Kube.AllowRemote, Clock: clk},
 	)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	metricsSampler := hostmetrics.NewAgent(clk)
 	metricsSampler.Probes = &metricsprobes.Collector{
@@ -226,7 +230,7 @@ func runDaemon(configPath, listen string) error {
 	// database closes: deferred calls run in reverse)
 	defer a.core.Scheduler.Flush(context.WithoutCancel(ctx))
 	defer a.core.Scheduler.Wait()
-	var ln *net.UnixListener
+	var ln net.Listener
 	if listen != "" {
 		ln, err = daemon.Listen(listen, 0o666)
 	} else {

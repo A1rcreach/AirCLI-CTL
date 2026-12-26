@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -63,10 +64,10 @@ func TestConcurrencyNotifySlowConsumerBackpressureAndStop(t *testing.T) {
 	if _, err := m.channelCreate(module.TypedCall[api.NotifyChannelCreateParams]{
 		Call: &module.Call{Ctx: context.Background()},
 		Params: &api.NotifyChannelCreateParams{
-			Name:          "slow-hook",
-			Kind:          "webhook",
-			URL:           "https://hooks.example.com/slow",
-			SigningSecret: "secret",
+			Name:   "slow-hook",
+			Kind:   "webhook",
+			Config: json.RawMessage(`{"url":"https://hooks.example.com/slow"}`),
+			Secret: json.RawMessage(`{"signing_secret":"secret"}`),
 		},
 	}); err != nil {
 		t.Fatalf("channelCreate: %v", err)

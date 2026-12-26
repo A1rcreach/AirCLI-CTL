@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/spf13/cobra"
@@ -219,39 +220,165 @@ func restoreEncryptedBackup(inPath string, pass []byte, destDir string) error {
 		return err
 	}
 	defer gz.Close()
-	tr := tar.NewReader(gz)
+	return restoreTarArchive(gz, destDir, 256<<20)
+}
+
+const (
+	defaultMaxBackupEntryBytes int64 = 256 << 20 // 256 MiB
+	defaultMaxBackupTotalBytes int64 = 4 << 30   // 4 GiB
+	defaultMaxBackupEntries          = 100_000
+)
+
+func restoreTarArchive(r io.Reader, destDir string, maxEntryBytes int64) error {
+	return restoreTarArchiveBounded(r, destDir, maxEntryBytes, defaultMaxBackupTotalBytes, defaultMaxBackupEntries)
+}
+
+func restoreTarArchiveBounded(r io.Reader, destDir string, maxEntryBytes, maxTotalBytes int64, maxEntries int) error {
+	_, destStatErr := os.Lstat(destDir)
+	destCreated := errors.Is(destStatErr, os.ErrNotExist)
 	if err := os.MkdirAll(destDir, 0o700); err != nil {
+		if destCreated {
+			_ = os.RemoveAll(destDir)
+		}
 		return err
 	}
-	destClean := filepath.Clean(destDir)
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		if destCreated {
+			_ = os.RemoveAll(destDir)
+		}
+		return err
+	}
+	defer root.Close()
+
+	// Track what this extraction creates so a mid-stream failure leaves no
+	// half-extracted files behind and never removes pre-existing content.
+	var created []string
+	extractErr := error(nil)
+	defer func() {
+		if extractErr == nil {
+			return
+		}
+		if destCreated {
+			_ = os.RemoveAll(destDir)
+			return
+		}
+		for i := len(created) - 1; i >= 0; i-- {
+			_ = root.RemoveAll(created[i])
+		}
+	}()
+	ensureDir := func(rel string) error {
+		cur := ""
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			if cur == "" {
+				cur = part
+			} else {
+				cur = filepath.Join(cur, part)
+			}
+			st, lerr := root.Lstat(cur)
+			if lerr == nil {
+				if !st.IsDir() {
+					return fmt.Errorf("%q exists and is not a directory", cur)
+				}
+				continue
+			}
+			if !errors.Is(lerr, os.ErrNotExist) {
+				return lerr
+			}
+			if merr := root.Mkdir(cur, 0o700); merr != nil {
+				return merr
+			}
+			created = append(created, cur)
+		}
+		return nil
+	}
+
+	tr := tar.NewReader(r)
+	seenFiles := make(map[string]struct{})
+	var entries int
+	var totalBytes int64
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return err
+			extractErr = err
+			return extractErr
 		}
-		if strings.Contains(hdr.Name, "\\") || strings.HasPrefix(hdr.Name, "/") {
-			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
+		entries++
+		if entries > maxEntries {
+			extractErr = fmt.Errorf("backup archive exceeds maximum entry count (%d)", maxEntries)
+			return extractErr
+		}
+		if hdr.Name == "" || strings.ContainsRune(hdr.Name, '\x00') || strings.Contains(hdr.Name, "\\") || strings.HasPrefix(hdr.Name, "/") {
+			extractErr = fmt.Errorf("unsafe backup entry %q", hdr.Name)
+			return extractErr
 		}
 		rel := filepath.Clean(filepath.FromSlash(hdr.Name))
-		if rel == "." || rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
+		if rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			extractErr = fmt.Errorf("unsafe backup entry %q", hdr.Name)
+			return extractErr
 		}
-		target := filepath.Join(destClean, rel)
-		if !strings.HasPrefix(target, destClean+string(filepath.Separator)) {
-			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
-		}
-		data, err := io.ReadAll(io.LimitReader(tr, 256<<20))
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, data, 0o600); err != nil {
-			return err
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if rel == "." {
+				continue
+			}
+			if err := ensureDir(rel); err != nil {
+				extractErr = fmt.Errorf("mkdir %q: %w", rel, err)
+				return extractErr
+			}
+			continue
+		case tar.TypeReg:
+			if rel == "." {
+				extractErr = fmt.Errorf("unsafe backup entry %q", hdr.Name)
+				return extractErr
+			}
+			if _, dup := seenFiles[rel]; dup {
+				extractErr = fmt.Errorf("duplicate backup entry %q", rel)
+				return extractErr
+			}
+			seenFiles[rel] = struct{}{}
+			if dir := filepath.Dir(rel); dir != "." {
+				if err := ensureDir(dir); err != nil {
+					extractErr = fmt.Errorf("mkdir %q: %w", dir, err)
+					return extractErr
+				}
+			}
+			remaining := maxTotalBytes - totalBytes
+			if remaining < 0 {
+				remaining = 0
+			}
+			limit := maxEntryBytes
+			if remaining < limit {
+				limit = remaining
+			}
+			f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+			if err != nil {
+				extractErr = fmt.Errorf("open %q: %w", rel, err)
+				return extractErr
+			}
+			created = append(created, rel)
+			n, cerr := bounded.Copy(f, tr, limit)
+			closeErr := f.Close()
+			if cerr != nil {
+				_ = root.Remove(rel)
+				if errors.Is(cerr, bounded.ErrLimitExceeded) && remaining < maxEntryBytes {
+					extractErr = fmt.Errorf("backup archive exceeds maximum total decompressed bytes (%d): %w", maxTotalBytes, cerr)
+					return extractErr
+				}
+				extractErr = fmt.Errorf("read backup entry %q: %w", hdr.Name, cerr)
+				return extractErr
+			}
+			if closeErr != nil {
+				extractErr = fmt.Errorf("close %q: %w", rel, closeErr)
+				return extractErr
+			}
+			totalBytes += n
+		default:
+			extractErr = fmt.Errorf("unsafe backup entry %q: unsupported tar type %q", hdr.Name, hdr.Typeflag)
+			return extractErr
 		}
 	}
 	return nil

@@ -24,10 +24,10 @@ func TestCertNamesAndTargets(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 	ps := []port.GatewayPlaced{
-		{Name: "web", Current: port.GatewayCertRef{Target: "/p/web"}},
+		{Name: "web", Current: port.GatewayCertRef{Target: "/p/web", LeafFingerprint: "0123456789abcdef0123456789abcdef"}},
 		{Name: "api", Current: port.GatewayCertRef{}},
 	}
-	if !reflect.DeepEqual(targets(ps), []string{"/p/web"}) {
+	if !reflect.DeepEqual(targets(ps), []string{"/p/web.gen-0123456789ab"}) {
 		t.Fatalf("%v", targets(ps))
 	}
 }

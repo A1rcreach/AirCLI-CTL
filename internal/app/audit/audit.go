@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -34,7 +35,7 @@ var Contract = module.Contract{
 // journal's operations to settle open intents.
 type Repo interface {
 	port.AuditRepo
-	OpByKey(key string) (port.Operation, error)
+	OpByKey(key string) (port.Operation, bool, error)
 }
 
 // SyncEvery is how often new records are sent to journald.
@@ -128,11 +129,11 @@ func planOp(r Repo, in audit.Entry) (port.Operation, bool, error) {
 	if body.Op != api.OpPlanApply || body.Params.Key == "" {
 		return port.Operation{}, false, fmt.Errorf("plan.apply audit body is not a plan.apply document")
 	}
-	op, err := r.OpByKey(body.Params.Key)
+	op, found, err := r.OpByKey(body.Params.Key)
 	if err != nil {
-		return port.Operation{}, false, nil
+		return port.Operation{}, false, err
 	}
-	return op, true, nil
+	return op, found, nil
 }
 
 // PlanSeq is the seq of the audit record of the plan.apply request that
@@ -182,14 +183,12 @@ func (m *Module) list(c *module.Call) (any, error) {
 // not spike memory.
 func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 	const chunkSize = 1000
-	var after int64
-	var total int64
-	prev := audit.Genesis
+	v := hashchain.NewVerifier()
 	for {
 		var es []audit.Entry
 		if err := m.Store.Read(ctx, func(tx Repo) error {
 			var err error
-			es, err = tx.AuditAfter(after, chunkSize)
+			es, err = tx.AuditAfter(v.LastSeq(), chunkSize)
 			return err
 		}); err != nil {
 			return api.AuditVerifyResult{}, err
@@ -198,24 +197,37 @@ func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 			break
 		}
 		for _, e := range es {
-			total++
-			if e.Seq != after+1 || e.PrevHash != prev || audit.ComputeHash(e) != e.Hash {
+			if !v.Feed(hashchain.Link{
+				Seq:        e.Seq,
+				Prev:       e.PrevHash,
+				Hash:       e.Hash,
+				Recomputed: audit.ComputeHash(e),
+			}) {
+				bad, head, _ := v.Result()
 				return api.AuditVerifyResult{
-					Records: total,
+					Records: v.Count(),
 					OK:      false,
-					BadSeq:  e.Seq,
-					Head:    prev,
-					Text:    api.Result("result.audit.broken", "seq", fmt.Sprint(e.Seq)),
+					BadSeq:  bad,
+					Head:    head,
+					Text:    api.Result("result.audit.broken", "seq", fmt.Sprint(bad)),
 				}, nil
 			}
-			prev = e.Hash
-			after = e.Seq
 		}
 		if len(es) < chunkSize {
 			break
 		}
 	}
-	return api.AuditVerifyResult{Records: total, OK: true, Head: prev, Text: api.Result("result.audit.intact")}, nil
+	bad, head, ok := v.Result()
+	if !ok {
+		return api.AuditVerifyResult{
+			Records: v.Count(),
+			OK:      false,
+			BadSeq:  bad,
+			Head:    head,
+			Text:    api.Result("result.audit.broken", "seq", fmt.Sprint(bad)),
+		}, nil
+	}
+	return api.AuditVerifyResult{Records: v.Count(), OK: true, Head: head, Text: api.Result("result.audit.intact")}, nil
 }
 
 func (m *Module) verify(c *module.Call) (any, error) { return m.Verify(c.Ctx) }

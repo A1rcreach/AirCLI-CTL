@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
@@ -15,13 +16,20 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/observe"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Scheduler owns the host agent's startup recovery and background loops.
+// JITSudoersSweep reclaims host-side JIT drop-ins past their embedded expiry.
+type JITSudoersSweep interface {
+	SweepExpiredJIT(ctx context.Context, now int64) (int, error)
+}
+
 type Scheduler struct {
 	Log     *slog.Logger
 	Journal *journal.Journal
+	Outbox  *outbox.Relay
 	Events  *event.Bus
 	Audit   *audit.Module
 	Units   spi.UnitObserver
@@ -30,6 +38,10 @@ type Scheduler struct {
 	Monitor *monitor.Module
 	Observe *observe.Module
 	Notify  module.Notifier
+	// JITSudoers reclaims expired host JIT sudoers drop-ins (nil: disabled).
+	JITSudoers JITSudoersSweep
+	// Now is unix seconds from the injected clock (required when JITSudoers is set).
+	Now func() int64
 	// Events published by the scheduler itself (daemon.*).
 	Daemon event.Publisher
 
@@ -85,6 +97,40 @@ func (s *Scheduler) Start(ctx context.Context) {
 	spawn(func() { s.Monitor.Run(ctx) })
 	spawn(func() { s.Observe.Run(ctx, observe.ProbeEvery) })
 	s.Observe.Watch(ctx)
+	if s.Outbox != nil {
+		spawn(func() { s.Outbox.Run(ctx) })
+	}
+	if s.JITSudoers != nil {
+		spawn(func() { s.runJITSudoersSweep(ctx) })
+	}
+}
+
+const jitSudoersSweepEvery = 30 * time.Second
+
+func (s *Scheduler) runJITSudoersSweep(ctx context.Context) {
+	tick := func() {
+		if s.Now == nil {
+			s.Log.Warn("jit sudoers sweep skipped: clock not configured")
+			return
+		}
+		n, err := s.JITSudoers.SweepExpiredJIT(ctx, s.Now())
+		if err != nil && ctx.Err() == nil {
+			s.Log.Warn("jit sudoers sweep", "err", err)
+		} else if n > 0 {
+			s.Log.Info("jit sudoers sweep removed expired drop-ins", "count", n)
+		}
+	}
+	tick()
+	t := time.NewTicker(jitSudoersSweepEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			tick()
+		}
+	}
 }
 
 // Wait blocks until all background loops started by Start have returned.

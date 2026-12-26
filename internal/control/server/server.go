@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
 	"regexp"
@@ -72,6 +73,13 @@ type Server struct {
 	Challenge func(token string) (string, bool)
 	// Site is the web console's files (webui.Site); nil serves none.
 	Site fs.FS
+	// Sessions binds each web session channel to a transport session for JIT
+	// (same SessionLifecycle remote CLI uses). Login-session revoke is
+	// handled separately via identity OnSessionsEnded. Local CLI does not
+	// use transport End — operator bindings are not transport sessions.
+	Sessions SessionLifecycle
+	// Log records server lifecycle errors (such as failed disconnect revokes).
+	Log *slog.Logger
 }
 
 // ACMEChallengePrefix is the only path the gateway forwards from port 80.

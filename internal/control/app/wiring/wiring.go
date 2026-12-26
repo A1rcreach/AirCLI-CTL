@@ -27,7 +27,7 @@ func Ops(mods ...module.Module) (map[api.Op]module.OpDef, error) {
 			if (d.Effect == module.Write) != (d.Confirm != api.ConfirmNone) {
 				return nil, fmt.Errorf("confirmation tier %s does not fit operation %s", d.Confirm, d.Op)
 			}
-			if err := checkItems(d); err != nil {
+			if err := checkItemFilters(d); err != nil {
 				return nil, fmt.Errorf("operation %s of module %s: %w", d.Op, m.Name(), err)
 			}
 			out[d.Op] = d
@@ -36,26 +36,32 @@ func Ops(mods ...module.Module) (map[api.Op]module.OpDef, error) {
 	return out, nil
 }
 
-// checkItems enforces the two shapes of OpDef.Items:
-//   - a stream filters each emitted frame by Items.ItemName and never
-//     post-filters a terminal result, so it declares ItemName only;
-//   - a list post-filters its result by Items.Names and Items.Keep and
-//     never filters frames, so it declares both and no ItemName.
-//
-// Any other combination is a registration error, refused at startup.
-func checkItems(d module.OpDef) error {
-	it := d.Items
-	if it == nil {
-		return nil
+// checkItemFilters enforces orthogonality between ListFilter and StreamFilter
+// and rejects forwarded streaming operations that require per-item frame
+// filtering (fail-closed, because ForwardOp only gates raw frames).
+func checkItemFilters(d module.OpDef) error {
+	if d.ListFilter != nil && d.StreamFilter != nil {
+		return fmt.Errorf("cannot declare both ListFilter and StreamFilter")
 	}
 	if api.Ops[d.Op].Stream {
-		if it.ItemName == nil || it.Names != nil || it.Keep != nil || it.LoadFacts != nil {
-			return fmt.Errorf("stream Items must declare ItemName only")
+		if d.ListFilter != nil {
+			return fmt.Errorf("stream op cannot declare ListFilter")
+		}
+		if d.StreamFilter != nil {
+			if d.StreamFilter.ItemName == nil {
+				return fmt.Errorf("StreamFilter must declare ItemName")
+			}
+			if d.Op.NodeLocal() {
+				return fmt.Errorf("forwarded stream op cannot declare StreamFilter without remote frame filtering")
+			}
 		}
 		return nil
 	}
-	if it.ItemName != nil || it.Names == nil || it.Keep == nil {
-		return fmt.Errorf("list Items must declare Names and Keep, and no ItemName")
+	if d.StreamFilter != nil {
+		return fmt.Errorf("non-stream op cannot declare StreamFilter")
+	}
+	if d.ListFilter != nil && (d.ListFilter.Names == nil || d.ListFilter.Keep == nil) {
+		return fmt.Errorf("ListFilter must declare Names and Keep")
 	}
 	return nil
 }

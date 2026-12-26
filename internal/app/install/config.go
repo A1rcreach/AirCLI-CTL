@@ -1,11 +1,8 @@
 package install
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/netip"
 	"path"
@@ -13,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -424,7 +422,7 @@ func LoadConfig(fs spi.Files, path string) (Config, error) {
 // every required field, and pass Validate.
 func ParseConfig(b []byte) (Config, error) {
 	c := baseConfig()
-	keys, err := topLevelKeys(b)
+	keys, err := jsonstrict.ObjectKeys(b)
 	if err != nil {
 		return c, err
 	}
@@ -437,51 +435,13 @@ func ParseConfig(b []byte) (Config, error) {
 	if len(missing) > 0 {
 		return c, fmt.Errorf("missing required field(s): %s", strings.Join(missing, ", "))
 	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
+	if err := jsonstrict.Decode(b, &c); err != nil {
 		return c, err
 	}
 	if err := c.completeUnits(); err != nil {
 		return c, err
 	}
 	return c, c.Validate()
-}
-
-// topLevelKeys returns the keys of the single JSON object in b and
-// refuses anything else: empty input, another JSON type, repeated keys,
-// trailing data.
-func topLevelKeys(b []byte) (map[string]bool, error) {
-	if len(bytes.TrimSpace(b)) == 0 {
-		return nil, fmt.Errorf("the file is empty")
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return nil, fmt.Errorf("want one JSON object")
-	}
-	keys := map[string]bool{}
-	for dec.More() {
-		t, err := dec.Token()
-		if err != nil {
-			return nil, err
-		}
-		k := t.(string)
-		if keys[k] {
-			return nil, fmt.Errorf("field %q appears twice", k)
-		}
-		keys[k] = true
-		var skip json.RawMessage
-		if err := dec.Decode(&skip); err != nil {
-			return nil, fmt.Errorf("field %q: %w", k, err)
-		}
-	}
-	if _, err := dec.Token(); err != nil {
-		return nil, err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, fmt.Errorf("trailing data after the JSON object")
-	}
-	return keys, nil
 }
 
 // listenPort is the port of a listening address.
